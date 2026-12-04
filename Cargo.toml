@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "smarthome-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+
+[[bin]]
+name = "smarthome"
+path = "src/main.rs"
