@@ -1,0 +1,9 @@
+# Local development
+
+Verified locally on macOS 26.6.2 ARM64 with Rust/Cargo 1.93.1, rustup 1.29.3 and installed aarch64-apple-darwin target. CPU model and memory could not be queried in the sandbox. Docker CLI 29.9.3 and Compose 5.7.1 are installed. Docker socket returned permission denied. The existing virtual environment has Python 3.15.2 and TinyTuya 1.21.2. Git, gh, rg, jq, psql and Gitleaks are available. Cargo nextest, llvm-cov and deny were absent from the available Cargo commands.
+
+Keep the existing snapshot and virtual environment local. Follow the [test strategy](../testing/TDD_STRATEGY.md) for verification.
+
+The workspace pins Rust 1.93.1. The first simulator uses only the standard library. An explicitly passed state directory stores `events.v1` and an advisory writer lock. The journal is a bounded fixture prefix with a version header, published by syncing a temporary file and atomically renaming it. A reader reconstructs the session from the committed prefix. Use a dedicated directory on a local filesystem that supports file locks and atomic rename. The synthetic observations use elapsed virtual seconds. Integration uses constant power over each fixture-defined charging interval and excludes the interval ending at power loss. The fixture has one interrupted session and uses a demo-only session number.
+
+This journal validates restart behaviour in the first milestone. Production ingestion needs device and reading identities, clock and gap validation, durable buffering and persisted PostgreSQL session state.
