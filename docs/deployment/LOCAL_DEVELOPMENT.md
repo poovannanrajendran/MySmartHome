@@ -24,3 +24,14 @@ The synthetic CLI uses explicit PostgreSQL Unix-socket settings. It tests exact 
 The PostgreSQL acceptance harness also runs the session CLI. With the existing Unix-socket connection variables set for an isolated test database, use `smarthome session list <device-uuid> <source> <limit> [max-gap-seconds]`. It reconstructs the oldest sessions from stored observations and reports whether the limit cut off the result. The default maximum interval for power estimation is 900 seconds.
 
 A charging observation opens a session. Waiting breaks estimated energy coverage while keeping the session open. Offline marks an interruption; the exact end remains unknown. The energy estimator holds the previous power over intervals bounded by two charging observations with known power and a gap within the configured limit. It reports covered seconds and an estimate in Wh separately from measured energy. An uncovered estimate stays unknown. Session anchors are reproducible on unchanged history and can change if an earlier observation is later inserted. The CLI bounds the number of sessions returned. A production projection will also need bounded query windows or checkpoints.
+
+For the local outage spool, pass a dedicated owner-only directory on a local filesystem. Put real project state beneath the ignored private directory. The caller supplies already-normalised observations and retries replay when its PostgreSQL socket is reachable:
+
+```sh
+smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w-or-missing>
+smarthome observation replay <state-directory>
+```
+
+Enqueue validates and syncs the local queue without opening PostgreSQL. Replay acknowledges items in order after PostgreSQL commits an insert or confirms an exact retry. With the current FIFO policy, a conflicting or invalid item stops replay and retains it and any later entries for review. Avoid editing the spool while any producer or replay process is running.
+
+The spool is limited to 1,000 records and 1 MiB. A full spool rejects a new item visibly and preserves earlier items. A replay invocation acknowledges at most 1,000 items, releases its lock between items, and can contend with enqueue during one database transaction. This is an operator-invoked recovery path. Automatic collection and replay scheduling, backpressure reporting and production capacity validation are later work.

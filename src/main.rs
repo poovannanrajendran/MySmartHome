@@ -6,12 +6,47 @@ use std::{
     process::ExitCode,
 };
 
-use smarthome_cli::{journal, storage};
+use smarthome_cli::{buffer, journal, storage};
 
-const USAGE: &str = "Usage: smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
+const USAGE: &str = "Usage: smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
+        [command, action, directory] if command == "observation" && action == "replay" => {
+            buffer::replay(Path::new(directory))
+        }
+        [
+            command,
+            action,
+            directory,
+            device,
+            source,
+            id,
+            time,
+            state,
+            power,
+        ] if command == "observation" && action == "buffer" => {
+            let text = power
+                .to_str()
+                .ok_or_else(|| io::Error::other("invalid power"))?;
+            let power = if text == "missing" {
+                None
+            } else {
+                Some(
+                    text.parse::<i32>()
+                        .map_err(|_| io::Error::other("invalid power"))?,
+                )
+            };
+            buffer::enqueue(
+                Path::new(directory),
+                &device.to_string_lossy(),
+                &source.to_string_lossy(),
+                &id.to_string_lossy(),
+                &time.to_string_lossy(),
+                &state.to_string_lossy(),
+                power,
+            )
+        }
         [command, action, device, source, limit] if command == "session" && action == "list" => {
             session_list(device, source, limit, None)
         }

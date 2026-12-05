@@ -41,3 +41,13 @@ The session CLI reconstructs active and interrupted sessions from durable observ
 The single-target TinyTuya capture tool passed eight offline tests with synthetic input and an injected backend. It can use a specific login Keychain entry or a hidden prompt and keeps raw values in ignored, owner-only files. This new capture command has not yet been exercised against the charger. The first real sample from the prior manual read remains private and its field meanings are unverified.
 
 Verification for this checkpoint included a failing preimplementation session command and capture test import, then the locked Rust build/check/test suite, formatting, Clippy, shell lint, isolated PostgreSQL CLI and migration acceptance, and the eight offline capture tests. Next add durable outage buffering and compare repeatable read-only samples against the physical display.
+
+Hosted CI for the session recovery and capture checkpoint passed the macOS and Ubuntu workspace jobs and the Ubuntu PostgreSQL acceptance job.
+
+## PostgreSQL outage spool and counter continuity
+
+The operator-invoked Rust spool now writes validated observations to an owner-private local file while PostgreSQL is unreachable. Replay commits FIFO items through the existing repository and acknowledges both inserts and exact duplicates. A conflict stops replay and preserves pending items, without exposing identifiers in diagnostics. A focused concurrent first-use run accepted all five writes. The spool has fixed space and item limits. Continuous scheduling, runtime health and queue conflict administration remain pending.
+
+The domain counter tracker accepts exact integer milliwatt-hours, separates verified reset from an ambiguous drop, retains the last valid reading, and skips publication across unverified continuity or long gaps. Database persistence and merging measured deltas into sessions remain pending. The charger profile still awaits independent display comparison.
+
+The previous binary rejected the new spool command as expected. The final isolated PostgreSQL suite preserved readings during an outage and recovered both a newly committed reading and an already committed exact retry. It also checked conflicts, malformed dates, corrupted spool preservation, permissions and the item cap. The locked Rust checks, 11 Rust tests, shell lint and eight offline capture tests passed. No shared PostgreSQL or charger was contacted.

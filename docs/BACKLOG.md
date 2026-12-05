@@ -21,3 +21,5 @@
 The Rust observation CLI now passes isolated acceptance for exact retries, conflicting identities and ordered reads across invocations. Next implement restart-safe session recovery and bounded application queries, then add durable outage buffering.
 
 The session CLI now reconstructs active and interrupted charging from stored observations, with explicit estimated-energy coverage. Next prove durable outage buffering and replay after restart. Build the charger profile only after display-based data-point verification using the new single-target capture tool.
+
+The operator-invoked spool now accepts synthetic observations without PostgreSQL and replays in FIFO order with exact-retry deduplication. Next integrate it with automatic collection and bounded retry, add queue health metrics and conflict operations, and persist counter epochs independently of estimated session energy.

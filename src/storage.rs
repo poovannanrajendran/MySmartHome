@@ -43,6 +43,8 @@ pub fn ingest(
     }
     let mut client = connect()?;
     let mut tx = client.transaction().map_err(error)?;
+    tx.batch_execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '5s'")
+        .map_err(error)?;
     let inserted = tx.execute("INSERT INTO mysmarthome.observations (device_id, source, observation_id, observed_at, state, power_w) VALUES ($1::text::uuid, $2, $3, $4::text::timestamptz, $5, $6) ON CONFLICT (device_id, source, observation_id) DO NOTHING", &[&device, &source, &id, &observed, &state, &power]).map_err(error)?;
     if inserted == 0 {
         let row = tx.query_one("SELECT observed_at = $4::text::timestamptz AND state = $5 AND power_w IS NOT DISTINCT FROM $6 FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND observation_id = $3", &[&device, &source, &id, &observed, &state, &power]).map_err(error)?;
@@ -76,7 +78,7 @@ pub fn list(device: &str, source: &str) -> io::Result<String> {
     Ok(output)
 }
 
-fn valid_timestamp(value: &str) -> bool {
+pub(crate) fn valid_timestamp(value: &str) -> bool {
     let b = value.as_bytes();
     if b.len() != 20 && b.len() != 27 {
         return false;
@@ -98,7 +100,24 @@ fn valid_timestamp(value: &str) -> bool {
             return false;
         }
     }
-    true
+    let part = |start, end| value[start..end].parse::<u32>().unwrap_or(0);
+    let (year, month, day, hour, minute, second) = (
+        part(0, 4),
+        part(5, 7),
+        part(8, 10),
+        part(11, 13),
+        part(14, 16),
+        part(17, 19),
+    );
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    year > 0 && day > 0 && day <= days && hour < 24 && minute < 60 && second < 60
 }
 
 /// Reconstruct bounded session output from the ordered durable observation stream.
