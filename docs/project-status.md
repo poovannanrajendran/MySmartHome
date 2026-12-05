@@ -21,3 +21,7 @@ Read the authoritative private inventory and relevant linked standards, access, 
 The original charger is retired and the replacement was verified against the app by the owner. The latest private snapshot contains one matching Tuya 3.5 record with no key. Continue at free cloud authorisation, QR linking and status-only mapping. No live queries were sent.
 
 The PostgreSQL test first failed because the migration did not exist. After adding it, an isolated PostgreSQL 15 cluster accepted valid observations, ignored an exact replay under the identity constraint, and rejected fabricated power on an offline reading. Formatting, Clippy and all three Rust CLI regression tests passed. The Rust storage adapter, conflicting-replay handling and durable session projection remain pending. Use the approved shared service only after provisioning isolated project resources.
+
+## Replacement charger read-only LAN checkpoint
+
+Smart Life linking succeeded after selecting the data centre matching the app account. The replacement appeared online with Read permission. The retired unit remained a distinct offline entry. The owner stored the local key in Keychain, and a single TinyTuya 3.5 status read from the replacement returned ten data points. An ignored private file holds the raw sample. No setting or control commands were sent. Next compare timestamped status with the display during ordinary standby and charging before assigning meanings or scales.
