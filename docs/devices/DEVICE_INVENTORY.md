@@ -8,3 +8,5 @@
 | BYD Atto 3 Design | User-reported vehicle. Confirm usable capacity and store efficiency observations with dates. |
 
 Keep personal inventory and identifiers in private local storage.
+
+The original dé charger is retired. Treat its replacement as a distinct device and preserve any historical observations under the original identity. The private inventory records the replacement and its verification provenance.

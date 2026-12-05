@@ -20,3 +20,5 @@ backups/
 telemetry/
 inventory.local.*
 .smarthome-demo/
+
+/private/

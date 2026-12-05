@@ -11,3 +11,9 @@
 | P5 | FR-009–011 | Ingest authorised consumption and public charging, deduplicate records and keep household meter and device totals distinct. |
 | P6 | FR-013 | Authenticated alert delivery handles retries and cooldown. Operate backup/restore and monitoring on AMD64. |
 | P7 | FR-016 | Local model queries approved read-only views and cannot dispatch actions. |
+
+### Current checkpoint
+
+- FR-004/005 partially verified: PostgreSQL schema rejects duplicate identities on insert and forbids fabricated offline power. Next add a Rust repository contract that distinguishes exact retries from conflicting payloads and uses an isolated approved database. Follow with transactional session recovery.
+- FR-001/003: complete free Tuya service authorisation and app linking. Retrieve the local key privately and confirm observed DPS against display readings. Keep the retired charger identity distinct from its replacement.
+- FR-013 and deployment: validate webhook authentication, runner release invocation, privilege model and recovery before provisioning or production rollout.

@@ -68,3 +68,5 @@ stateDiagram-v2
 The production state machine will use verified charger signals, hysteresis and a configurable outage policy. The simulator supplies explicit synthetic states. Production versioned events cover device registration and availability, reading acceptance/rejection, charging transitions, counter resets, tariffs and alerts. Persist external delivery intent with the same transaction as the originating change when outbox delivery is introduced. Consumers deduplicate MQTT messages.
 
 Expose liveness and dependency-based readiness plus bounded authenticated endpoints under /api/v1. Add OpenAPI, pagination, structured errors and SSE with resumable cursors after persistent queries exist.
+
+The release path uses GitHub-hosted CI and an existing private home automation runner with explicit deployment approval. Notifications and reporting can use authenticated n8n webhooks. Rust owns ingestion and persists observations independently of workflow availability. See [deployment](../deployment/PROXMOX_DEPLOYMENT.md).

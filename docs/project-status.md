@@ -13,3 +13,11 @@ Red was observed for the CLI acceptance tests with the placeholder binary. Green
 Docker daemon access in this session was denied. PostgreSQL integration and the Linux AMD64 runner remain unverified. Dependency candidates are researched, with per-version advisory and compatibility checks open before adoption. No live device or production infrastructure access was used.
 
 Next implement stable observation identity and duplicate-safe session projection against isolated PostgreSQL, starting with a failing replay test. Keep the simulator fixture for regression and add pause/reconnect/reset scenarios as the production policy is introduced.
+
+## 2026-12-05 — Infrastructure reuse and PostgreSQL observation checkpoint
+
+Read the authoritative private inventory and relevant linked standards, access, operations and backup pages. Verified the MacBook Docker daemon through scoped terminal access and identified available PostgreSQL, n8n, Prometheus and Ollama services. Confirmed the existing runner VM via trusted SSH. Host authorisation and runner Docker privilege gaps prevent full live reconciliation. Private inventory holds the evidence. No shared resources were provisioned.
+
+The original charger is retired and the replacement was verified against the app by the owner. The latest private snapshot contains one matching Tuya 3.5 record with no key. Continue at free cloud authorisation, QR linking and status-only mapping. No live queries were sent.
+
+The PostgreSQL test first failed because the migration did not exist. After adding it, an isolated PostgreSQL 15 cluster accepted valid observations, ignored an exact replay under the identity constraint, and rejected fabricated power on an offline reading. Formatting, Clippy and all three Rust CLI regression tests passed. The Rust storage adapter, conflicting-replay handling and durable session projection remain pending. Use the approved shared service only after provisioning isolated project resources.
