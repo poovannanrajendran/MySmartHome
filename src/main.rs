@@ -8,10 +8,18 @@ use std::{
 
 use smarthome_cli::{journal, storage};
 
-const USAGE: &str = "Usage: smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
+const USAGE: &str = "Usage: smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
+        [command, action, device, source, limit] if command == "session" && action == "list" => {
+            session_list(device, source, limit, None)
+        }
+        [command, action, device, source, limit, gap]
+            if command == "session" && action == "list" =>
+        {
+            session_list(device, source, limit, Some(gap))
+        }
         [command, action, device, source] if command == "observation" && action == "list" => {
             storage::list(&device.to_string_lossy(), &source.to_string_lossy())
         }
@@ -55,6 +63,34 @@ fn run(args: &[OsString]) -> io::Result<String> {
         }
         _ => Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE)),
     }
+}
+
+fn session_list(
+    device: &OsString,
+    source: &OsString,
+    limit: &OsString,
+    gap: Option<&OsString>,
+) -> io::Result<String> {
+    let parse = |value: &OsString| {
+        value
+            .to_str()
+            .and_then(|s| s.parse::<u64>().ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "limit and max gap must be positive integers",
+                )
+            })
+    };
+    let limit = usize::try_from(parse(limit)?)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid limit"))?;
+    let gap = gap.map(parse).transpose()?.unwrap_or(900);
+    storage::sessions(
+        &device.to_string_lossy(),
+        &source.to_string_lossy(),
+        limit,
+        gap,
+    )
 }
 
 fn main() -> ExitCode {

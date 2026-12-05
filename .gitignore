@@ -22,3 +22,6 @@ inventory.local.*
 .smarthome-demo/
 
 /private/
+
+__pycache__/
+*.py[cod]

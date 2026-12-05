@@ -101,6 +101,161 @@ fn valid_timestamp(value: &str) -> bool {
     true
 }
 
+/// Reconstruct bounded session output from the ordered durable observation stream.
+pub fn sessions(device: &str, source: &str, limit: usize, max_gap_s: u64) -> io::Result<String> {
+    use postgres::fallible_iterator::FallibleIterator;
+    if !(1..=1000).contains(&limit) || max_gap_s == 0 || max_gap_s > i64::MAX as u64 / 1_000_000 {
+        return Err(error(
+            "limit must be 1..=1000 and max gap must be a positive representable number of seconds",
+        ));
+    }
+    let mut client = connect()?;
+    let stmt = client.prepare("SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\"").map_err(error)?;
+    let mut rows = client
+        .query_raw(&stmt, &[&device, &source])
+        .map_err(error)?;
+    let mut result = Vec::new();
+    let mut current: Option<ProjectedSession> = None;
+    let mut truncated = false;
+    while let Some(row) = rows.next().map_err(error)? {
+        let id: String = row.get(0);
+        let time: String = row.get(1);
+        let micros: i64 = row.get(2);
+        let state: String = row.get(3);
+        let power: Option<i32> = row.get(4);
+        match state.as_str() {
+            "charging" => {
+                if current.is_none() {
+                    if result.len() == limit {
+                        truncated = true;
+                        break;
+                    }
+                    current = Some(ProjectedSession::new(id, time));
+                }
+                let session = current.as_mut().expect("session was created");
+                if let Some((previous_time, previous_power)) = session.previous.take() {
+                    let delta = micros
+                        .checked_sub(previous_time)
+                        .ok_or_else(|| error("observation time overflow"))?;
+                    if delta >= 0
+                        && delta <= (max_gap_s * 1_000_000) as i64
+                        && previous_power.is_some()
+                        && power.is_some()
+                    {
+                        session.active_us += delta as u128;
+                        session.watt_us +=
+                            delta as u128 * previous_power.unwrap_or_default() as u128;
+                    } else {
+                        session.partial = true;
+                        if delta > (max_gap_s * 1_000_000) as i64 {
+                            session.gap_exceeded = true;
+                        }
+                        if previous_power.is_none() || power.is_none() {
+                            session.missing_power = true;
+                        }
+                    }
+                }
+                if power.is_none() {
+                    session.partial = true;
+                    session.missing_power = true;
+                }
+                session.previous = Some((micros, power));
+                session.state = "charging";
+            }
+            "waiting" => {
+                if let Some(session) = current.as_mut() {
+                    if session.previous.take().is_some() {
+                        session.partial = true;
+                    }
+                    session.state = "waiting";
+                }
+            }
+            "offline" => {
+                if let Some(mut session) = current.take() {
+                    session.state = "interrupted";
+                    session.partial = true;
+                    session.offline = Some(time);
+                    result.push(session);
+                }
+            }
+            _ => return Err(error("unknown observation state")),
+        }
+    }
+    if let Some(session) = current {
+        result.push(session);
+    }
+    let mut output = String::new();
+    for session in result {
+        output.push_str(&session.render());
+    }
+    output.push_str(&format!("sessions_truncated={truncated}\n"));
+    Ok(output)
+}
+
+struct ProjectedSession {
+    id: String,
+    start: String,
+    state: &'static str,
+    previous: Option<(i64, Option<i32>)>,
+    active_us: u128,
+    watt_us: u128,
+    partial: bool,
+    missing_power: bool,
+    gap_exceeded: bool,
+    offline: Option<String>,
+}
+impl ProjectedSession {
+    fn new(id: String, start: String) -> Self {
+        Self {
+            id,
+            start,
+            state: "charging",
+            previous: None,
+            active_us: 0,
+            watt_us: 0,
+            partial: false,
+            missing_power: false,
+            gap_exceeded: false,
+            offline: None,
+        }
+    }
+    fn render(&self) -> String {
+        let micro_wh = self.watt_us / 3600;
+        let estimated = if self.active_us == 0 {
+            "unknown".to_string()
+        } else {
+            format!("{}.{:06}", micro_wh / 1_000_000, micro_wh % 1_000_000)
+        };
+        format!(
+            "{}|{}|{}|estimated_wh={}|measured_wh=unknown|covered_seconds={}.{:06}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown\n",
+            encode_id(&self.id),
+            self.start,
+            self.state,
+            estimated,
+            self.active_us / 1_000_000,
+            self.active_us % 1_000_000,
+            if self.partial { "partial" } else { "complete" },
+            self.missing_power,
+            self.gap_exceeded,
+            self.offline.as_deref().unwrap_or("unknown")
+        )
+    }
+}
+
+// Percent-encode UTF-8 bytes outside the unreserved URI set to keep lines unambiguous.
+fn encode_id(id: &str) -> String {
+    let mut result = String::new();
+    for byte in id.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            result.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            write!(result, "%{byte:02X}").expect("writing to a string cannot fail");
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::valid_timestamp;

@@ -20,3 +20,7 @@ sh tests/postgres/run-local.sh /absolute/path/to/postgresql/bin "$PWD/target/deb
 ```
 
 The synthetic CLI uses explicit PostgreSQL Unix-socket settings. It tests exact retries, conflicting identities, chronological reads across process invocations and UTC timestamps. Readback is intended for a small test fixture. An application-facing query will need pagination and a bounded response.
+
+The PostgreSQL acceptance harness also runs the session CLI. With the existing Unix-socket connection variables set for an isolated test database, use `smarthome session list <device-uuid> <source> <limit> [max-gap-seconds]`. It reconstructs the oldest sessions from stored observations and reports whether the limit cut off the result. The default maximum interval for power estimation is 900 seconds.
+
+A charging observation opens a session. Waiting breaks estimated energy coverage while keeping the session open. Offline marks an interruption; the exact end remains unknown. The energy estimator holds the previous power over intervals bounded by two charging observations with known power and a gap within the configured limit. It reports covered seconds and an estimate in Wh separately from measured energy. An uncovered estimate stays unknown. Session anchors are reproducible on unchanged history and can change if an earlier observation is later inserted. The CLI bounds the number of sessions returned. A production projection will also need bounded query windows or checkpoints.

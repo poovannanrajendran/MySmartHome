@@ -31,3 +31,13 @@ Smart Life linking succeeded after selecting the data centre matching the app ac
 The Rust CLI can ingest synthetic observations into PostgreSQL and read them back across invocations. An exact retry returns duplicate. A retry with the same identity and different payload is rejected and the original remains intact. Reads use observation time and observation ID for deterministic ordering. UTC timestamp shape is validated before connecting. This is part of FR-004/005. Session projection and durable buffering remain pending.
 
 The CLI replay acceptance test was observed to fail against the prior binary. Workspace formatting, check, Clippy, four Rust tests, the SQL migration fixture and Rust CLI replay passed locally using the disposable PostgreSQL 15 socket-only cluster. Shared databases and hardware were outside this verification. Next add a restart-safe session projection and continue display-based charger field validation independently.
+
+Hosted CI for the Rust observation repository checkpoint passed the macOS and Ubuntu workspace jobs and the Ubuntu PostgreSQL acceptance job.
+
+## PostgreSQL session recovery and capture tools
+
+The session CLI reconstructs active and interrupted sessions from durable observations after process restart. In the isolated acceptance fixtures, the 10 A to 6 A transition at the synthetic supply voltage remained one session and reproduced 19.2 kWh of estimated energy with the fixture's explicit gap threshold. Waiting pauses coverage, long or missing-power intervals are flagged, and offline separates the next session. Estimated and measured values remain distinct. This advances FR-005–007. The projection replays observations and bounds output count. Production query windows or durable checkpoints, counter epochs and outage buffering remain pending.
+
+The single-target TinyTuya capture tool passed eight offline tests with synthetic input and an injected backend. It can use a specific login Keychain entry or a hidden prompt and keeps raw values in ignored, owner-only files. This new capture command has not yet been exercised against the charger. The first real sample from the prior manual read remains private and its field meanings are unverified.
+
+Verification for this checkpoint included a failing preimplementation session command and capture test import, then the locked Rust build/check/test suite, formatting, Clippy, shell lint, isolated PostgreSQL CLI and migration acceptance, and the eight offline capture tests. Next add durable outage buffering and compare repeatable read-only samples against the physical display.
