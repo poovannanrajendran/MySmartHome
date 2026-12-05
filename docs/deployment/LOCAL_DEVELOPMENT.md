@@ -11,3 +11,12 @@ This journal validates restart behaviour in the first milestone. Production inge
 Reuse the existing MacBook PostgreSQL, n8n and Ollama services. Keep runtime inventory in ignored private files. Obtain approval before creating the dedicated `mysmarthome_dev` and `mysmarthome_test` databases and least-privilege roles. Shared database credentials belong in a secure store. The migration fixture uses a temporary Unix-socket-only cluster with the installed PostgreSQL binaries. Run `sh tests/postgres/run-local.sh /absolute/path/to/postgresql/bin`. It creates and cleans up its own cluster and ignores inherited database connection settings.
 
 Prefix approved n8n workflows with MySmartHome - DEV -. Export only sanitised definitions. Keep n8n unavailable-path tests and core ingestion independent of n8n. Reuse installed Ollama models when optional read-only analytics is added.
+
+To verify the Rust observation CLI as well as the SQL migration, build the locked binary and pass its absolute path to the harness:
+
+```sh
+cargo build --locked
+sh tests/postgres/run-local.sh /absolute/path/to/postgresql/bin "$PWD/target/debug/smarthome"
+```
+
+The synthetic CLI uses explicit PostgreSQL Unix-socket settings. It tests exact retries, conflicting identities, chronological reads across process invocations and UTC timestamps. Readback is intended for a small test fixture. An application-facing query will need pagination and a bounded response.

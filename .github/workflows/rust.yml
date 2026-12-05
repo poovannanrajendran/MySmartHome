@@ -20,3 +20,14 @@ jobs:
       - run: cargo check --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+  postgres-acceptance:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y postgresql
+      - run: cargo build --locked --bin smarthome
+      - name: Run isolated PostgreSQL acceptance
+        run: |
+          pg_bin=$(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -type d -name bin | sort -V | tail -n 1)
+          test -n "$pg_bin"
+          sh tests/postgres/run-local.sh "$pg_bin" target/debug/smarthome

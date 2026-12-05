@@ -25,3 +25,9 @@ The PostgreSQL test first failed because the migration did not exist. After addi
 ## Replacement charger read-only LAN checkpoint
 
 Smart Life linking succeeded after selecting the data centre matching the app account. The replacement appeared online with Read permission. The retired unit remained a distinct offline entry. The owner stored the local key in Keychain, and a single TinyTuya 3.5 status read from the replacement returned ten data points. An ignored private file holds the raw sample. No setting or control commands were sent. Next compare timestamped status with the display during ordinary standby and charging before assigning meanings or scales.
+
+## Rust observation repository checkpoint
+
+The Rust CLI can ingest synthetic observations into PostgreSQL and read them back across invocations. An exact retry returns duplicate. A retry with the same identity and different payload is rejected and the original remains intact. Reads use observation time and observation ID for deterministic ordering. UTC timestamp shape is validated before connecting. This is part of FR-004/005. Session projection and durable buffering remain pending.
+
+The CLI replay acceptance test was observed to fail against the prior binary. Workspace formatting, check, Clippy, four Rust tests, the SQL migration fixture and Rust CLI replay passed locally using the disposable PostgreSQL 15 socket-only cluster. Shared databases and hardware were outside this verification. Next add a restart-safe session projection and continue display-based charger field validation independently.

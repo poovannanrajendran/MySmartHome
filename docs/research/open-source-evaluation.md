@@ -45,3 +45,9 @@ Review Chrono/chrono-tz, rust_decimal, UUID, Secrecy, Clap, Thiserror and Anyhow
 - Use the documented Home Assistant WebSocket contract. A reusable Rust HA client has yet to be qualified.
 - [MQTT building simulator](https://github.com/mroeb/mqtt-building-simutator) demonstrates smart-building MQTT integration. Build project-specific virtual-time fixtures for charger state and arithmetic.
 - [Emoncms](https://github.com/emoncms/emoncms) informs energy chart and aggregation design. Its separate stack is outside the first milestone.
+
+## PostgreSQL observation adapter decision
+
+The first synchronous observation CLI uses rust-postgres `postgres` 0.19.14. Upstream declares Rust 1.85 and the project builds it with pinned Rust 1.93.1 on macOS ARM64. This scope requires typed PostgreSQL parameters and transactions from a CLI. The eventual async service pool and migration runner are separate decisions. [Upstream crate manifest](https://github.com/rust-postgres/rust-postgres/blob/master/postgres/Cargo.toml)
+
+The lock resolves postgres-protocol 0.6.13, ctutils 0.4.8 and Tokio 1.54.1. These versions are outside the affected ranges of the advisory entries reviewed for those packages. Full lockfile advisory CI remains a separate verification task. [PostgreSQL protocol advisory](https://rustsec.org/advisories/RUSTSEC-2026-0180.html) · [ctutils advisory](https://rustsec.org/advisories/RUSTSEC-2026-0385.html) · [Tokio advisories](https://rustsec.org/advisories/RUSTSEC-2026-0386.html)

@@ -17,3 +17,5 @@
 - FR-004/005 partially verified: PostgreSQL schema rejects duplicate identities on insert and forbids fabricated offline power. Next add a Rust repository contract that distinguishes exact retries from conflicting payloads and uses an isolated approved database. Follow with transactional session recovery.
 - FR-001/003: complete free Tuya service authorisation and app linking. Retrieve the local key privately and confirm observed DPS against display readings. Keep the retired charger identity distinct from its replacement.
 - FR-013 and deployment: validate webhook authentication, runner release invocation, privilege model and recovery before provisioning or production rollout.
+
+The Rust observation CLI now passes isolated acceptance for exact retries, conflicting identities and ordered reads across invocations. Next implement restart-safe session recovery and bounded application queries, then add durable outage buffering.

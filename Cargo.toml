@@ -10,3 +10,6 @@ rust-version = "1.93"
 [[bin]]
 name = "smarthome"
 path = "src/main.rs"
+
+[dependencies]
+postgres = "=0.19.14"
