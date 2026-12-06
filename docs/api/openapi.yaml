@@ -64,7 +64,7 @@ paths:
   /api/v1/charging/sessions:
     get:
       operationId: listChargingSessions
-      description: Reads a page from the latest committed session projection for one device and source. An operator refresh rebuilds it using a 900-second maximum estimation gap.
+      description: Reads a page from the latest committed session projection for one device and source. The worker refreshes pending scopes using a 900-second maximum estimation gap.
       security: [{bearerAuth: []}]
       parameters:
         - name: device_id
@@ -202,7 +202,7 @@ components:
         refreshed_at: {$ref: '#/components/schemas/UtcTime'}
         stale:
           type: boolean
-          description: Additional observations are available for this device and source since the projection was built.
+          description: Session refresh work is pending for this device and source.
         sessions:
           type: array
           maxItems: 1000

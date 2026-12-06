@@ -35,14 +35,18 @@ flowchart LR
 sequenceDiagram
   participant D as Read-only adapter
   participant A as Ingestion
-  participant S as Durable store
+  participant S as PostgreSQL
+  participant W as Session worker
   D->>A: Observation with stable identity
   A->>A: Validate and normalise
-  A->>S: Reading and session projection transaction
   alt PostgreSQL unavailable
-    A->>S: Durable local buffer
+    A->>A: Keep observation in durable local buffer
+  else PostgreSQL reachable
+    A->>S: Commit observation and pending session work
+    S-->>A: Durable acknowledgement
   end
-  S-->>A: Durable acknowledgement
+  W->>S: Read pending work and observation suffix
+  W->>S: Commit summaries, checkpoint and acknowledgement
 ```
 
 ```mermaid

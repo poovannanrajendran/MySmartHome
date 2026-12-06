@@ -314,16 +314,33 @@ fn project_with(
     max_gap_s: u64,
     bounded: bool,
 ) -> io::Result<(Vec<ProjectedSession>, bool)> {
+    project_from(client, device, source, limit, max_gap_s, bounded, None)
+}
+
+fn project_from(
+    client: &mut impl GenericClient,
+    device: &str,
+    source: &str,
+    limit: usize,
+    max_gap_s: u64,
+    bounded: bool,
+    after: Option<(&str, &str)>,
+) -> io::Result<(Vec<ProjectedSession>, bool)> {
     use postgres::fallible_iterator::FallibleIterator;
-    let sql = if bounded {
+    let sql = if after.is_some() {
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND (observed_at, observation_id COLLATE \"C\") > ($3::text::timestamptz, $4::text COLLATE \"C\") ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
+    } else if bounded {
         "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
     } else {
         "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\""
     };
     let stmt = client.prepare(sql).map_err(error)?;
-    let mut rows = client
-        .query_raw(&stmt, &[&device, &source])
-        .map_err(error)?;
+    let mut rows = if let Some((time, id)) = after {
+        client.query_raw(&stmt, &[&device, &source, &time, &id])
+    } else {
+        client.query_raw(&stmt, &[&device, &source])
+    }
+    .map_err(error)?;
     let mut scanned = 0;
     let mut result = Vec::new();
     let mut current: Option<ProjectedSession> = None;
@@ -562,20 +579,102 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
         .isolation_level(postgres::IsolationLevel::RepeatableRead)
         .start()
         .map_err(error)?;
-    let (sessions, _) = project_with(&mut tx, device, source, 1000, 900, true)?;
-    let count: i64 = tx.query_one("SELECT count(*) FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?.get(0);
+    let dirty = tx.query_opt("SELECT revision, to_char(earliest_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), earliest_id, change_count FROM mysmarthome.session_dirty WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?;
+    let built: bool = tx.query_one("SELECT EXISTS(SELECT 1 FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2)", &[&device,&source]).map_err(error)?.get(0);
+    if dirty.is_none() && built {
+        tx.commit().map_err(error)?;
+        return Ok("unchanged\n".into());
+    }
+    let revision = dirty.as_ref().map(|r| r.get::<_, i64>(0));
+    let earliest_time = dirty.as_ref().map(|r| r.get::<_, String>(1));
+    let earliest_id = dirty.as_ref().map(|r| r.get::<_, String>(2));
+    // Only trust boundaries strictly before the earliest new input and no later
+    // than the prior checkpoint. Rebuild the open suffix from that boundary.
+    let boundary = if let (Some(time), Some(id)) = (&earliest_time, &earliest_id) {
+        tx.query_opt("SELECT to_char(o.observed_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),o.observation_id FROM mysmarthome.observations o JOIN mysmarthome.session_checkpoint c USING(device_id,source) WHERE o.device_id=$1::text::uuid AND o.source=$2 AND o.state='offline' AND (o.observed_at,o.observation_id COLLATE \"C\") <= (c.last_at,c.last_id COLLATE \"C\") AND (o.observed_at,o.observation_id COLLATE \"C\") < ($3::text::timestamptz,$4::text COLLATE \"C\") ORDER BY o.observed_at DESC,o.observation_id COLLATE \"C\" DESC LIMIT 1", &[&device,&source,time,id]).map_err(error)?.map(|r| (r.get::<_, String>(0),r.get::<_, String>(1)))
+    } else {
+        None
+    };
+    let after = boundary
+        .as_ref()
+        .map(|(time, id)| (time.as_str(), id.as_str()));
+    let (sessions, _) = project_from(&mut tx, device, source, 1000, 900, true, after)?;
+    let checkpoint_count = tx.query_opt("SELECT r.observation_count FROM mysmarthome.session_refresh r JOIN mysmarthome.session_checkpoint c USING(device_id,source) WHERE r.device_id=$1::text::uuid AND r.source=$2", &[&device,&source]).map_err(error)?;
+    let count: i64 = if let (Some(previous), Some(change)) = (checkpoint_count, dirty.as_ref()) {
+        previous
+            .get::<_, i64>(0)
+            .checked_add(change.get::<_, i64>(3))
+            .ok_or_else(|| error("observation count overflow"))?
+    } else {
+        tx.query_one("SELECT count(*) FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?.get(0)
+    };
     tx.execute("INSERT INTO mysmarthome.session_refresh(device_id,source,generation,observation_count) VALUES ($1::text::uuid,$2,1,$3) ON CONFLICT(device_id,source) DO UPDATE SET generation=mysmarthome.session_refresh.generation+1, observation_count=EXCLUDED.observation_count, refreshed_at=clock_timestamp()", &[&device,&source,&count]).map_err(error)?;
-    tx.execute(
-        "DELETE FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2",
-        &[&device, &source],
-    )
-    .map_err(error)?;
+    if let Some((time, id)) = &boundary {
+        tx.execute("DELETE FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2 AND (start_at,id COLLATE \"C\") > ($3::text::timestamptz,$4::text COLLATE \"C\")", &[&device,&source,time,id]).map_err(error)?;
+    } else {
+        tx.execute("DELETE FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?;
+    }
     for session in sessions {
         let s = session.output();
         tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at]).map_err(error)?;
     }
+    tx.execute("INSERT INTO mysmarthome.session_checkpoint(device_id,source,last_at,last_id) SELECT device_id,source,observed_at,observation_id FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2 ORDER BY observed_at DESC,observation_id COLLATE \"C\" DESC LIMIT 1 ON CONFLICT(device_id,source) DO UPDATE SET last_at=EXCLUDED.last_at,last_id=EXCLUDED.last_id", &[&device,&source]).map_err(error)?;
+    if let Some(revision) = revision {
+        tx.execute("DELETE FROM mysmarthome.session_dirty WHERE device_id=$1::text::uuid AND source=$2 AND revision=$3", &[&device,&source,&revision]).map_err(error)?;
+    }
     tx.commit().map_err(error)?;
     Ok("refreshed\n".into())
+}
+
+/// Process at most one scope; permanent bounded failures remain visible and
+/// do not prevent the worker from servicing other scopes.
+pub fn projection_work_once() -> io::Result<String> {
+    let mut client = connect()?;
+    let row = client.query_opt("SELECT device_id::text,source,revision FROM mysmarthome.session_dirty WHERE NOT blocked AND retry_at <= clock_timestamp() ORDER BY queued_at,device_id,source LIMIT 1", &[]).map_err(error)?;
+    let Some(row) = row else {
+        return Ok("idle\n".into());
+    };
+    let device: String = row.get(0);
+    let source: String = row.get(1);
+    let revision: i64 = row.get(2);
+    match refresh_sessions(&device, &source) {
+        Ok(_) => Ok("processed\n".into()),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            client.execute("UPDATE mysmarthome.session_dirty SET blocked=true WHERE device_id=$1::text::uuid AND source=$2 AND revision=$3", &[&device,&source,&revision]).map_err(error)?;
+            Ok("blocked\n".into())
+        }
+        Err(e) => {
+            // A transient failure is deferred without blocking other scopes.
+            let _ = client.execute("UPDATE mysmarthome.session_dirty SET retry_at=clock_timestamp() + interval '5 seconds' WHERE device_id=$1::text::uuid AND source=$2 AND revision=$3", &[&device,&source,&revision]);
+            Err(e)
+        }
+    }
+}
+
+pub fn projection_worker() -> io::Result<String> {
+    let mut status = "starting";
+    let mut delay = 1_u64;
+    loop {
+        let result = projection_work_once();
+        let next = match &result {
+            Ok(value) if value == "blocked\n" => "blocked",
+            Ok(_) => "healthy",
+            Err(_) => "retrying",
+        };
+        if next != status {
+            eprintln!("projection worker: {next}");
+            status = next;
+        }
+        if result.is_err() {
+            std::thread::sleep(Duration::from_secs(delay));
+            delay = (delay * 2).min(30);
+        } else {
+            delay = 1;
+            if !matches!(result.as_deref(), Ok("processed\n")) {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -609,14 +708,14 @@ pub fn session_page(
         .map_err(error)?;
     let meta=tx.query_opt("SELECT generation, observation_count, to_char(refreshed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound,"projection unbuilt"))?;
     let generation: i64 = meta.get(0);
-    let count: i64 = meta.get(1);
+    let _count: i64 = meta.get(1);
     if cursor.is_some_and(|c| c.2 != generation) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "projection changed",
         ));
     }
-    let stale:bool=tx.query_one("SELECT EXISTS(SELECT 1 FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2 OFFSET $3 LIMIT 1)", &[&device,&source,&count]).map_err(error)?.get(0);
+    let stale:bool=tx.query_one("SELECT EXISTS(SELECT 1 FROM mysmarthome.session_dirty WHERE device_id=$1::text::uuid AND source=$2)", &[&device,&source]).map_err(error)?.get(0);
     let time = cursor.map(|c| c.0);
     let id = cursor.and_then(|c| decode_id(c.1));
     let size = (limit + 1) as i64;

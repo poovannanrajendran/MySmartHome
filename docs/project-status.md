@@ -113,3 +113,11 @@ The simulator-only session view reads durable PostgreSQL summaries through the a
 Before implementation the new contract test failed because the session URL builder was missing. Four dashboard tests, TypeScript and the production build passed after implementation. The loopback smoke test rendered 21 seeded sessions through disposable PostgreSQL, including 400.000000 Wh estimated and unknown measured energy. It verified both pages, late-input staleness, recovery after a changed cursor and that the token stayed out of HTML. Browser checks at 1280 px and 390 px confirmed the table fit or scrolled within the viewport. The browser reported the existing missing favicon. Formatting, Clippy and all 20 Rust tests passed.
 
 Next make projection refresh automatic and incremental. Live charger work stays parked.
+
+## Automatic session refresh and bounded incremental replay
+
+FR-005/006 advance with durable, coalesced PostgreSQL work for each device and source. New observation inserts enqueue refresh work in the same commit. The Rust worker resumes pending work after restart. It preserves the committed history before the latest safe offline boundary, replays the affected suffix, and commits the updated summaries with the checkpoint. Exact duplicates and refreshes without pending work keep the generation stable.
+
+The focused disposable PostgreSQL test first failed because the worker command was absent. The final tests passed for worker restart, duplicate replay, late correction, concurrent refresh, a blocked scope preserving prior results, and a healthy scope continuing behind it. The worker processed 11,001 observations across two bounded replays. A separate migration check retained and rebuilt a synthetic pre-existing projection. Formatting, Clippy, 20 Rust tests and OpenAPI validation passed.
+
+Replay still caps a single affected suffix at 10,000 observations and 1,000 sessions. When a scope exceeds either limit, it stays stale with the last good result. Stop and restart rely on PostgreSQL rollback and durable work. Next persist active-session checkpoints for long uninterrupted sessions. Shared infrastructure and the charger were outside this milestone.
