@@ -25,8 +25,11 @@ if [ -n "$cli" ]; then
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0003_session_projection.sql"
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0004_automatic_projection.sql"
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0005_active_checkpoint.sql"
+  env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0006_retry_ordered_backlogs.sql"
   env -i PATH="$PATH" sh "$(dirname "$0")/automatic-projection.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/active-checkpoint.sh" "$cli" "$root"
+  env -i PATH="$PATH" sh "$(dirname "$0")/bounded-drain.sh" "$cli" "$root"
+
 
   env -i PATH="$PATH" sh "$(dirname "$0")/cli-replay.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/session-projection.sh" "$cli" "$root"

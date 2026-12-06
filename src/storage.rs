@@ -321,9 +321,18 @@ fn project_with(
         limit,
         max_gap_s,
         bounded,
-        (None, None),
+        (None, None, false),
     )
-    .map(|(sessions, truncated, _)| (sessions, truncated))
+    .map(|projection| (projection.sessions, projection.truncated))
+}
+
+struct ProjectionBatch {
+    sessions: Vec<ProjectedSession>,
+    truncated: bool,
+    current: Option<ProjectedSession>,
+    scanned: usize,
+    last: Option<(String, String)>,
+    omitted: Option<(String, String)>,
 }
 
 fn project_from(
@@ -333,10 +342,10 @@ fn project_from(
     limit: usize,
     max_gap_s: u64,
     bounded: bool,
-    checkpoint: (Option<(&str, &str)>, Option<ProjectedSession>),
-) -> io::Result<(Vec<ProjectedSession>, bool, Option<ProjectedSession>)> {
+    checkpoint: (Option<(&str, &str)>, Option<ProjectedSession>, bool),
+) -> io::Result<ProjectionBatch> {
     use postgres::fallible_iterator::FallibleIterator;
-    let (after, initial) = checkpoint;
+    let (after, initial, partial) = checkpoint;
     let sql = if after.is_some() {
         "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND (observed_at, observation_id COLLATE \"C\") > ($3::text::timestamptz, $4::text COLLATE \"C\") ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
     } else if bounded {
@@ -355,7 +364,19 @@ fn project_from(
     let mut result = Vec::new();
     let mut current = initial;
     let mut truncated = false;
+    let mut last = None;
+    let mut omitted = None;
     while let Some(row) = rows.next().map_err(error)? {
+        let id: String = row.get(0);
+        let time: String = row.get(1);
+        let state: String = row.get(3);
+        if partial
+            && (scanned == 10000
+                || (state == "charging" && current.is_none() && result.len() == limit))
+        {
+            omitted = Some((time, id));
+            break;
+        }
         scanned += 1;
         if bounded && scanned > 10000 {
             return Err(io::Error::new(
@@ -363,10 +384,8 @@ fn project_from(
                 "projection limit",
             ));
         }
-        let id: String = row.get(0);
-        let time: String = row.get(1);
+        last = Some((time.clone(), id.clone()));
         let micros: i64 = row.get(2);
-        let state: String = row.get(3);
         let power: Option<i32> = row.get(4);
         match state.as_str() {
             "charging" => {
@@ -435,7 +454,14 @@ fn project_from(
     if let Some(session) = current.as_ref() {
         result.push(session.clone());
     }
-    Ok((result, truncated, current))
+    Ok(ProjectionBatch {
+        sessions: result,
+        truncated,
+        current,
+        scanned,
+        last,
+        omitted,
+    })
 }
 
 #[derive(serde::Serialize)]
@@ -657,13 +683,31 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
     let after = boundary
         .as_ref()
         .map(|(time, id)| (time.as_str(), id.as_str()));
-    let (sessions, _, current) =
-        project_from(&mut tx, device, source, 1000, 900, true, (after, initial))?;
+    let ProjectionBatch {
+        sessions,
+        current,
+        scanned,
+        last,
+        omitted,
+        ..
+    } = project_from(
+        &mut tx,
+        device,
+        source,
+        1000,
+        900,
+        true,
+        (after, initial, resume.is_some()),
+    )?;
     let checkpoint_count = tx.query_opt("SELECT r.observation_count FROM mysmarthome.session_refresh r JOIN mysmarthome.session_checkpoint c USING(device_id,source) WHERE r.device_id=$1::text::uuid AND r.source=$2", &[&device,&source]).map_err(error)?;
     let count: i64 = if let (Some(previous), Some(change)) = (checkpoint_count, dirty.as_ref()) {
         previous
             .get::<_, i64>(0)
-            .checked_add(change.get::<_, i64>(3))
+            .checked_add(if resume.is_some() {
+                i64::try_from(scanned).map_err(error)?
+            } else {
+                change.get::<_, i64>(3)
+            })
             .ok_or_else(|| error("observation count overflow"))?
     } else {
         tx.query_one("SELECT count(*) FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?.get(0)
@@ -681,7 +725,9 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
         let s = session.output();
         tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at]).map_err(error)?;
     }
-    tx.execute("INSERT INTO mysmarthome.session_checkpoint(device_id,source,last_at,last_id) SELECT device_id,source,observed_at,observation_id FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2 ORDER BY observed_at DESC,observation_id COLLATE \"C\" DESC LIMIT 1 ON CONFLICT(device_id,source) DO UPDATE SET last_at=EXCLUDED.last_at,last_id=EXCLUDED.last_id", &[&device,&source]).map_err(error)?;
+    if let Some((time, id)) = last {
+        tx.execute("INSERT INTO mysmarthome.session_checkpoint(device_id,source,last_at,last_id) VALUES ($1::text::uuid,$2,$3::text::timestamptz,$4) ON CONFLICT(device_id,source) DO UPDATE SET last_at=EXCLUDED.last_at,last_id=EXCLUDED.last_id", &[&device,&source,&time,&id]).map_err(error)?;
+    }
     if let Some(s) = current {
         let previous_us = s.previous.map(|p| p.0);
         let previous_power = s.previous.and_then(|p| p.1);
@@ -691,11 +737,20 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
     } else {
         tx.execute("UPDATE mysmarthome.session_checkpoint SET state_version=1,state_generation=(SELECT generation FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2),active_id=NULL,active_start=NULL,active_state=NULL,previous_us=NULL,previous_power=NULL,active_us=NULL,watt_us=NULL,partial=NULL,missing_power=NULL,gap_exceeded=NULL WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?;
     }
+    let partial = omitted.is_some();
     if let Some(revision) = revision {
-        tx.execute("DELETE FROM mysmarthome.session_dirty WHERE device_id=$1::text::uuid AND source=$2 AND revision=$3", &[&device,&source,&revision]).map_err(error)?;
+        if let Some((time, id)) = omitted {
+            let consumed = i64::try_from(scanned).map_err(error)?;
+            let changed = tx.execute("UPDATE mysmarthome.session_dirty SET earliest_at=$4::text::timestamptz, earliest_id=$5, change_count=change_count-$6, revision=nextval('mysmarthome.session_dirty_revision'), queued_at=clock_timestamp(), retry_at=clock_timestamp(), blocked=false WHERE device_id=$1::text::uuid AND source=$2 AND revision=$3 AND change_count>$6", &[&device,&source,&revision,&time,&id,&consumed]).map_err(error)?;
+            if changed != 1 {
+                return Err(error("pending work changed"));
+            }
+        } else {
+            tx.execute("DELETE FROM mysmarthome.session_dirty WHERE device_id=$1::text::uuid AND source=$2 AND revision=$3", &[&device,&source,&revision]).map_err(error)?;
+        }
     }
     tx.commit().map_err(error)?;
-    Ok("refreshed\n".into())
+    Ok(if partial { "partial\n" } else { "refreshed\n" }.into())
 }
 
 /// Process at most one scope; permanent bounded failures remain visible and

@@ -127,6 +127,7 @@ try:
     assert status == 200 and not json.loads(body)["stale"] and json.loads(body)["sessions"][0]["estimated_wh"] == "0.833333"
     before = json.loads(body)
     subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000097','simulator','extra-' || n,'2026-02-01T00:00:00Z'::timestamptz + n * interval '1 second','waiting',NULL FROM generate_series(1,10001) n"], check=True, stdout=subprocess.DEVNULL)
+    ingest("late-again", "2025-12-31T23:59:00Z", "charging", "100")
     failed = subprocess.run([cli, "session", "refresh", paged, "simulator"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     assert failed.returncode != 0
     status, body = get(base, paged_path, f"Bearer {token}")

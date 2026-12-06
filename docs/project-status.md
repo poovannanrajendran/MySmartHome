@@ -129,3 +129,11 @@ FR-005/006 advance with versioned active-session state tied to the committed cur
 Before implementation the second batch of a single long session was blocked. After implementation, separate worker invocations carried 11,000 observations through one session. Stored totals matched a full replay across fractional timestamps, missing power, waiting and an interruption. An oversized late correction preserved the previous summary and generation. A separate migration test preserved the old snapshot, rebuilt its running state, and retained sub-micro-watt-hour precision across later appends. Formatting, locked Rust checks, Clippy, 20 Rust tests and the full disposable PostgreSQL suite passed.
 
 Next drain oversized ordered backlogs in bounded batches. A single replay still caps the pending input at 10,000 observations or 1,000 sessions. The charger and shared infrastructure remained untouched.
+
+## Bounded catch-up for ordered backlogs
+
+FR-005/006 now process an oversized ordered append backlog in batches of at most 10,000 observations and 1,000 sessions. Each commit advances the checkpoint only through consumed observations and records the first remaining observation, remaining count and work revision. The read API serves the committed prefix with `stale=true` until the final batch. Migration `0006` requeues blocked scopes whose checkpoint proves the work is ordered. Late and legacy fallback replays remain bounded and atomic.
+
+Before implementation a 10,005-observation append failed with the projection limit. The final disposable PostgreSQL suite verified the 10,000/5 split, exact replay totals, concurrent refresh without double counting, the 1,000-session boundary and preservation when late input arrived mid-drain. A separate migration and HTTP smoke test verified selective requeue, visible stale progress and fresh final totals. Formatting, Clippy, locked Rust checks, 20 Rust tests and OpenAPI validation passed.
+
+Next persist counter epochs and verify measured session energy with synthetic fixtures. Oversized initial and late fallback rebuilds remain limited. The charger and shared infrastructure remained untouched.

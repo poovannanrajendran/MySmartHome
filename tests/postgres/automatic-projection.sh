@@ -34,6 +34,7 @@ ingest late 2026-01-01T00:00:30Z charging 2000
 "$bin" observation ingest "$bad" simulator initial 2025-12-31T23:59:00Z charging 1000 >/dev/null
 [ "$("$bin" session work-once)" = processed ]
 sql "INSERT INTO mysmarthome.observations(device_id,source,observation_id,observed_at,state,power_w) SELECT '$bad','simulator','x'||n, '2026-01-01 UTC'::timestamptz + n * interval '1 second','charging',1000 FROM generate_series(1,10001) n" >/dev/null
+"$bin" observation ingest "$bad" simulator late 2025-12-31T23:58:00Z charging 1 >/dev/null
 "$bin" observation ingest "$good" simulator a 2026-01-01T00:00:00Z charging 1 >/dev/null
 [ "$("$bin" session work-once)" = blocked ]
 [ "$(sql "SELECT blocked FROM mysmarthome.session_dirty WHERE device_id='$bad'")" = t ]
