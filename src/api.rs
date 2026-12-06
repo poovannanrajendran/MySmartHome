@@ -50,12 +50,27 @@ pub fn router(token: String, reader: Arc<dyn HistoryReader>) -> Router {
     };
     Router::new()
         .route("/health/live", get(|| async { StatusCode::OK }))
+        .route("/health/ready", get(readiness))
         .route(
             "/api/v1/devices/{id}/telemetry",
             get(history).fallback(|| async { ApiError(StatusCode::METHOD_NOT_ALLOWED) }),
         )
         .layer(middleware::from_fn(no_store))
         .with_state(state)
+}
+async fn readiness(State(state): State<AppState>) -> StatusCode {
+    let Ok(permit) = state.permits.clone().try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    };
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        storage::ready()
+    })
+    .await
+    {
+        Ok(Ok(())) => StatusCode::OK,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
 }
 async fn no_store(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
@@ -170,11 +185,16 @@ pub fn serve() -> io::Result<String> {
         .ok_or_else(|| {
             io::Error::other("API token is required and must be 64 hexadecimal characters")
         })?;
+    let port = std::env::var("SMARTHOME_API_PORT")
+        .unwrap_or_else(|_| "3000".into())
+        .parse::<u16>()
+        .map_err(|_| io::Error::other("API port must be an integer from 0 to 65535"))?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+        println!("listening on http://{}", listener.local_addr()?);
         axum::serve(listener, router(token, Arc::new(PostgresReader))).await
     })?;
     Ok(String::new())

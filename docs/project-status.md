@@ -79,3 +79,13 @@ Hosted macOS and Ubuntu workspace checks and isolated PostgreSQL acceptance pass
 The loopback Axum service exposes liveness and authenticated device telemetry history. It shares typed pages with the CLI, returns source provenance and missing power as JSON null, and caps concurrent database reads at four. Startup requires a configured bearer token. The router acceptance tests use synthetic readers. The startup test failed before the serve command existed, and the provenance assertion failed before the response included its source. Both passed after implementation. Locked Rust check, formatting, Clippy, 20 Rust tests and disposable PostgreSQL CLI regression checks passed.
 
 The API binds to loopback for development. Readiness, graceful shutdown, OpenAPI, date filters and the dashboard are pending. The initial API tests exercise the router and CLI separately from the real PostgreSQL regression suite. Next verify HTTP through the real PostgreSQL adapter using an isolated cluster and add the synthetic dashboard flow. Charger diagnostics remain paused.
+
+Hosted macOS and Ubuntu workspace checks and disposable PostgreSQL acceptance passed for the initial local history API.
+
+## PostgreSQL HTTP acceptance and simulator dashboard
+
+FR-012 now has a readiness endpoint with bounded database concurrency. The readiness acceptance test first received 404. It now verifies 200 while the observations table is queryable and 503 after PostgreSQL stops. The disposable suite checks the actual HTTP server for authentication, cursor paging, source and device isolation, and missing power represented as null. All 20 Rust tests, locked check and build, formatting and Clippy passed.
+
+The loopback Next.js dashboard reads only authenticated simulator history. It shows per-page power, missing readings, and an accessible observation table with pagination. The dashboard contract tests first failed before its parser and custom-port support existed. Three tests, TypeScript, the production build and npm audit passed. The browser checks used a synthetic mock at desktop and 390 px. The documented demo separately rendered 2,400 W, 1,440 W and missing readings through the real Rust API and disposable PostgreSQL. Shared services and the charger were outside these checks.
+
+Next add OpenAPI, date filters and a read-only charging session history endpoint. Charger access stays parked.

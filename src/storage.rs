@@ -28,6 +28,21 @@ fn connect() -> io::Result<Client> {
         .map_err(error)
 }
 
+/// Check that the configured PostgreSQL dependency accepts a query.
+pub fn ready() -> io::Result<()> {
+    let mut client = connect()?;
+    client
+        .batch_execute("SET statement_timeout = '5s'; SET lock_timeout = '5s'")
+        .map_err(error)?;
+    client
+        .query(
+            "SELECT device_id FROM mysmarthome.observations LIMIT 0",
+            &[],
+        )
+        .map_err(error)?;
+    Ok(())
+}
+
 pub fn ingest(
     device: &str,
     source: &str,

@@ -26,6 +26,6 @@ if [ -n "$cli" ]; then
   env -i PATH="$PATH" sh "$(dirname "$0")/session-projection.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/history-pagination.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/durable-buffer.sh" "$cli" "$root" "$root/buffer-state"
-  "$bins/pg_ctl" -D "$root/data" -m fast -w stop >/dev/null
+  env -i PATH="$PATH" python3 "$(dirname "$0")/http-api.py" "$cli" "$bins" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/automatic-collector.sh" "$bins" "$cli"
 fi

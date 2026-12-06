@@ -3,6 +3,7 @@
 A local-first Rust platform for durable smart-home telemetry and EV charging history.
 
 - [Local development](docs/deployment/LOCAL_DEVELOPMENT.md)
+- [Local simulator dashboard](docs/deployment/LOCAL_SIMULATOR_DASHBOARD.md)
 - [Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)
 - [Project status](docs/project-status.md)
 - [Roadmap](docs/roadmap.md)

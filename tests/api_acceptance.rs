@@ -82,6 +82,7 @@ fn read_only_api_contract() {
         let body = to_bytes(response.into_body(), 10000).await.unwrap();
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"], "unauthorized");
         assert_eq!(request(&app, "/health/live", None, "GET").await.0, StatusCode::OK);
+        assert_eq!(request(&app, "/health/ready", None, "GET").await.0, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(request(&app, base, None, "GET").await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(request(&app, base, Some("Bearer wrong"), "GET").await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(request(&app, base, Some("Bearer test-token"), "GET").await.0, StatusCode::BAD_REQUEST);
