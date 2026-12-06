@@ -18,7 +18,9 @@ A phase is checked when its listed scope is complete. A checked task inside an o
   - [x] Test energy-counter continuity and London tariff calculations in the domain.
   - [ ] Complete the device registry, capabilities and scheduled collection with operational metrics.
   - [x] Refresh sessions automatically and replay only the affected observation suffix when a safe offline boundary exists.
-  - [ ] Persist counter epochs and measured session energy. Add active-session checkpoints and retention-aware freshness.
+  - [x] Resume long active sessions from exact PostgreSQL checkpoints across worker invocations.
+  - [ ] Catch up oversized ordered backlogs in bounded batches. Add retention-aware freshness.
+  - [ ] Persist counter epochs and measured session energy.
   - [ ] Persist tariff versions and calculate costs for covered session intervals.
 - [ ] **Phase 3 — Live EV charger integration · parked**
   - [x] Verify the replacement device identity and cloud Read permission. Store the authorised key privately and obtain one read-only LAN status sample.

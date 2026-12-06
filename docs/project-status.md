@@ -121,3 +121,11 @@ FR-005/006 advance with durable, coalesced PostgreSQL work for each device and s
 The focused disposable PostgreSQL test first failed because the worker command was absent. The final tests passed for worker restart, duplicate replay, late correction, concurrent refresh, a blocked scope preserving prior results, and a healthy scope continuing behind it. The worker processed 11,001 observations across two bounded replays. A separate migration check retained and rebuilt a synthetic pre-existing projection. Formatting, Clippy, 20 Rust tests and OpenAPI validation passed.
 
 Replay still caps a single affected suffix at 10,000 observations and 1,000 sessions. When a scope exceeds either limit, it stays stale with the last good result. Stop and restart rely on PostgreSQL rollback and durable work. Next persist active-session checkpoints for long uninterrupted sessions. Shared infrastructure and the charger were outside this milestone.
+
+## Active-session checkpoints
+
+FR-005/006 advance with versioned active-session state tied to the committed cursor and generation. Ordered batches resume the original anchor with exact accumulators and prior-sample quality. Waiting, unavailable power and offline interruption preserve their existing meanings. Late inputs and existing checkpoints without active state use the bounded fallback replay.
+
+Before implementation the second batch of a single long session was blocked. After implementation, separate worker invocations carried 11,000 observations through one session. Stored totals matched a full replay across fractional timestamps, missing power, waiting and an interruption. An oversized late correction preserved the previous summary and generation. A separate migration test preserved the old snapshot, rebuilt its running state, and retained sub-micro-watt-hour precision across later appends. Formatting, locked Rust checks, Clippy, 20 Rust tests and the full disposable PostgreSQL suite passed.
+
+Next drain oversized ordered backlogs in bounded batches. A single replay still caps the pending input at 10,000 observations or 1,000 sessions. The charger and shared infrastructure remained untouched.
