@@ -47,3 +47,63 @@ export function validatePage(page) {
     throw new Error("Invalid simulator cursor");
   return page;
 }
+
+export function sessionUrl(device, cursor, port = "3000") {
+  const base = new URL(historyUrl(device, null, port));
+  base.pathname = "/api/v1/charging/sessions";
+  base.searchParams.set("device_id", device);
+  if (cursor) {
+    if (!Number.isSafeInteger(cursor.generation) || cursor.generation < 1)
+      throw new Error("Invalid cursor");
+    base.searchParams.set("cursor_time", cursor.time);
+    base.searchParams.set("cursor_id", cursor.id);
+    base.searchParams.set("cursor_generation", String(cursor.generation));
+  }
+  return base.toString();
+}
+const timestamp = (value) =>
+  typeof value === "string" &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{6})?Z$/.test(value) &&
+  Number.isFinite(Date.parse(value));
+const decimal = (value) =>
+  typeof value === "string" && /^\d+\.\d{6}$/.test(value);
+export function validateSessionPage(page, device) {
+  if (
+    !page ||
+    page.device_id !== device ||
+    page.source !== "simulator" ||
+    !timestamp(page.refreshed_at) ||
+    typeof page.stale !== "boolean" ||
+    !Array.isArray(page.sessions) ||
+    page.sessions.length > 20
+  )
+    throw new Error("Invalid simulator response");
+  for (const s of page.sessions) {
+    if (
+      !s ||
+      typeof s.id !== "string" ||
+      !timestamp(s.start) ||
+      !["charging", "waiting", "interrupted"].includes(s.state) ||
+      !(s.estimated_wh === null || decimal(s.estimated_wh)) ||
+      s.measured_wh !== null ||
+      !decimal(s.covered_seconds) ||
+      !["complete", "partial"].includes(s.completeness) ||
+      typeof s.missing_power !== "boolean" ||
+      typeof s.gap_exceeded !== "boolean" ||
+      !(s.offline_observed_at === null || timestamp(s.offline_observed_at)) ||
+      s.end !== null
+    )
+      throw new Error("Invalid simulator session");
+  }
+  const c = page.next_cursor;
+  if (
+    c !== null &&
+    (!c ||
+      !timestamp(c.time) ||
+      typeof c.id !== "string" ||
+      !Number.isSafeInteger(c.generation) ||
+      c.generation < 1)
+  )
+    throw new Error("Invalid simulator cursor");
+  return page;
+}

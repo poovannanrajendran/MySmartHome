@@ -41,3 +41,59 @@ test("custom loopback port is validated", () => {
   for (const port of ["0", "65536", "3000x", "1.5", ""])
     assert.throws(() => historyUrl(id, null, port));
 });
+
+test("stored simulator session pages preserve provenance and generation cursors", async () => {
+  const { sessionUrl, validateSessionPage } =
+    await import("../lib/contract.mjs");
+  const id = "00000000-0000-0000-0000-000000000091";
+  const cursor = { time: "2026-01-01T00:00:00Z", id: "a%2Fb", generation: 2 };
+  const url = new URL(sessionUrl(id, cursor));
+  assert.equal(url.origin, "http://127.0.0.1:3000");
+  assert.equal(url.searchParams.get("source"), "simulator");
+  assert.equal(url.searchParams.get("cursor_id"), cursor.id);
+  assert.equal(url.searchParams.get("cursor_generation"), "2");
+  const page = {
+    device_id: id,
+    source: "simulator",
+    refreshed_at: cursor.time,
+    stale: true,
+    sessions: [
+      {
+        id: "a",
+        start: cursor.time,
+        state: "interrupted",
+        estimated_wh: "12.000000",
+        measured_wh: null,
+        covered_seconds: "10.000000",
+        completeness: "partial",
+        missing_power: true,
+        gap_exceeded: false,
+        offline_observed_at: cursor.time,
+        end: null,
+      },
+    ],
+    next_cursor: cursor,
+  };
+  assert.equal(validateSessionPage(page, id).sessions[0].measured_wh, null);
+  assert.throws(() =>
+    validateSessionPage({ ...page, source: "tuya_local" }, id),
+  );
+  assert.throws(() =>
+    validateSessionPage(
+      { ...page, device_id: "00000000-0000-0000-0000-000000000092" },
+      id,
+    ),
+  );
+  assert.throws(() =>
+    validateSessionPage(
+      { ...page, next_cursor: { ...cursor, generation: 0 } },
+      id,
+    ),
+  );
+  assert.throws(() =>
+    validateSessionPage(
+      { ...page, sessions: [{ ...page.sessions[0], measured_wh: 0 }] },
+      id,
+    ),
+  );
+});

@@ -57,4 +57,4 @@ Set `pg_bin` to the absolute directory containing your existing PostgreSQL binar
 
 Open [http://127.0.0.1:3001](http://127.0.0.1:3001). The history includes waiting, charging at 2.40 kW and 1.44 kW, and a simulated power loss. The chart preserves missing readings. Press Ctrl-C in the launching shell to stop the services and clear the disposable database.
 
-The same demo also builds the session projection. Its read API is described in the [local API guide](LOCAL_HISTORY_API.md).
+Select **View sessions** to see the stored session projection. The page displays estimated watt-hours, unknown measured energy and the observed interruption. Its refresh timestamp and stale status describe the persisted projection. Return to the first page if a refresh replaces your cursor. The demo builds the projection once after seeding. The [local API guide](LOCAL_HISTORY_API.md) documents subsequent refreshes.

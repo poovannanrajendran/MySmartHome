@@ -83,7 +83,12 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
         <div className="intro">
           <div>
             <h1>Charging history</h1>
-            <p className="lead">Simulated EV charger readings.</p>
+            <p className="lead">
+              Simulated EV charger readings.{" "}
+              <a className="viewlink" href="/sessions">
+                View sessions →
+              </a>
+            </p>
           </div>
           <div className="badge">
             <span>◈</span>
@@ -119,18 +124,12 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
           <>
             <section className="stats" aria-label="Page summary">
               <div>
-                <p className="statlabel">
-                  OBSERVATIONS
-                </p>
-                <strong>
-                  {observations.length}
-                </strong>
+                <p className="statlabel">OBSERVATIONS</p>
+                <strong>{observations.length}</strong>
                 <small>on this page</small>
               </div>
               <div>
-                <p className="statlabel">
-                  LAST POWER ON PAGE
-                </p>
+                <p className="statlabel">LAST POWER ON PAGE</p>
                 <strong>
                   {latest?.power_w === null
                     ? "—"
@@ -144,9 +143,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
                 </small>
               </div>
               <div>
-                <p className="statlabel">
-                  MISSING POWER
-                </p>
+                <p className="statlabel">MISSING POWER</p>
                 <strong>{missing}</strong>
                 <small>observations without power</small>
               </div>

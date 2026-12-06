@@ -105,3 +105,11 @@ FR-005/006/012 advance with a transactional `session refresh` and indexed sessio
 Before implementation `session refresh` exited with the CLI usage error. The disposable PostgreSQL suite then verified exact replay, late input, pagination, generation changes, failed refresh preservation and the same page after a database restart. Formatting, locked Rust check and build, Clippy, 20 Rust tests and OpenAPI validation passed. Refresh remains explicit with a 10,000-observation and 1,000-session ceiling per device and source.
 
 Next show stored simulator sessions, including unknown measured energy, interruptions and stale projections, in the dashboard. Automatic refresh and scaling beyond the rebuild limits remain open. Charger access stays parked.
+
+## Stored simulator sessions in the dashboard
+
+The simulator-only session view reads durable PostgreSQL summaries through the authenticated Rust API. It shows estimated energy, unknown measured energy and end time, and observed interruption. It also distinguishes stale, unbuilt and empty projections and can restart paging after a refresh supersedes the cursor. The [roadmap checklist](roadmap.md) records completed tasks and open phases.
+
+Before implementation the new contract test failed because the session URL builder was missing. Four dashboard tests, TypeScript and the production build passed after implementation. The loopback smoke test rendered 21 seeded sessions through disposable PostgreSQL, including 400.000000 Wh estimated and unknown measured energy. It verified both pages, late-input staleness, recovery after a changed cursor and that the token stayed out of HTML. Browser checks at 1280 px and 390 px confirmed the table fit or scrolled within the viewport. The browser reported the existing missing favicon. Formatting, Clippy and all 20 Rust tests passed.
+
+Next make projection refresh automatic and incremental. Live charger work stays parked.

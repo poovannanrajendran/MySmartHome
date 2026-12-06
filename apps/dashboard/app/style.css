@@ -438,3 +438,12 @@ td:nth-child(3) {
     display: none;
   }
 }
+
+.viewlink {
+  color: #426e51;
+  font-weight: 700;
+}
+.empty {
+  margin: 25px 0;
+  color: #74847a;
+}

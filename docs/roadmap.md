@@ -1,11 +1,49 @@
-# Roadmap
+# MySmartHome roadmap and completion checklist
 
-0. Environment and discovery inventory, research, requirements, architecture and threat model.
-1. Rust CLI and deterministic, persistent simulator slice.
-2. PostgreSQL registry and telemetry, buffer recovery, energy counters, session projection and tariff engine.
-3. Authorised TinyTuya validation, charger profile, read-only adapter, historical recovery and CSV.
-4. Authenticated Axum API, OpenAPI, SSE and responsive dashboard.
-5. Home Assistant/Matter inventory and subscriptions, then separately authorised non-EV control.
-6. Octopus import, EV analytics and public charging records.
-7. Proxmox deployment, observability, authenticated alerts and restore drills.
-8. Native protocol experiments, vehicle integrations and local AI.
+A phase is checked when its listed scope is complete. A checked task inside an open phase records a verified milestone. See [project status](project-status.md) for test evidence and the [backlog](BACKLOG.md) for requirement IDs and acceptance criteria.
+
+- [x] **Phase 0 — Discovery and planning**
+  - [x] Inspect the development workspace, Rust toolchain and secret-handling conventions.
+  - [x] Document requirements, architecture, threat model, testing, dependency candidates and backlog.
+  - [x] Identify reusable development services and locate the home server runner. Deployment verification is tracked in Phase 7.
+- [ ] **Phase 1 — Rust foundation and offline simulator**
+  - [x] Create the Rust workspace, CLI, basic domain types and deterministic simulator.
+  - [x] Verify waiting, a 10 A to 6 A change, estimated energy, power loss and session recovery.
+  - [x] Run formatting, Clippy and tests in macOS and Linux CI.
+  - [ ] Finish structured logging and consolidate typed runtime configuration and errors.
+- [ ] **Phase 2 — Persistent telemetry and energy calculations**
+  - [x] Store and page observations in PostgreSQL with duplicate-safe ingestion.
+  - [x] Buffer accepted telemetry during outages and retry delivery automatically.
+  - [x] Persist session summaries and verify replay, late input, pagination and database restart.
+  - [x] Test energy-counter continuity and London tariff calculations in the domain.
+  - [ ] Complete the device registry, capabilities and scheduled collection with operational metrics.
+  - [ ] Persist counter epochs and measured session energy. Add incremental session refresh and retention-aware freshness.
+  - [ ] Persist tariff versions and calculate costs for covered session intervals.
+- [ ] **Phase 3 — Live EV charger integration · parked**
+  - [x] Verify the replacement device identity and cloud Read permission. Store the authorised key privately and obtain one read-only LAN status sample.
+  - [x] Build and test the offline single-target capture tool.
+  - [ ] Compare repeatable standby and charging samples against the display. Verify data-point types, units and scales.
+  - [ ] Enable the Rust read-only adapter, collect history, and verify live reconnect and power-cycle recovery.
+  - [ ] Export charging and telemetry history with documented units and privacy boundaries.
+- [ ] **Phase 4 — API and dashboard**
+  - [x] Serve authenticated loopback telemetry and session history, readiness and liveness. Document the current HTTP contract in OpenAPI.
+  - [x] Render paginated synthetic telemetry in the responsive dashboard through Rust and PostgreSQL.
+  - [x] Render stored simulator sessions with estimated energy, unknown measured energy, interruptions and staleness.
+  - [ ] Add session detail, device views, live updates, historical aggregates, tariff and cost presentation, and system health.
+  - [ ] Validate deployment authentication and dashboard access boundaries.
+- [ ] **Phase 5 — Matter and smart home devices**
+  - [ ] Integrate Home Assistant and a supported Matter controller. Preserve existing fabrics and verify capabilities per endpoint.
+  - [ ] Register smart plugs and extension strips. Validate device subscriptions and metering where supported.
+  - [ ] Add audited, explicitly authorised non-EV controls and dry-run automations.
+- [ ] **Phase 6 — Energy intelligence**
+  - [ ] Import authorised Octopus tariff and smart meter data with separate household and device totals.
+  - [ ] Import and deduplicate public charging records. Add EV efficiency, range estimates and cost reporting.
+- [ ] **Phase 7 — Production deployment and operations**
+  - [x] Identify the existing runner and verify access to its host.
+  - [ ] Confirm runner release conventions and privileges. Provision dedicated project resources after approval and deploy on Linux AMD64.
+  - [ ] Verify n8n alerts, Prometheus and Grafana, restricted remote access, backups, restores and rollback.
+  - [ ] Complete release quality gates for vulnerability scanning, migrations, coverage and container builds.
+- [ ] **Phase 8 — Advanced integrations**
+  - [ ] Validate native Rust Tuya and Matter against the reference adapters.
+  - [ ] Evaluate vehicle, ESPHome and Zigbee integrations.
+  - [ ] Add constrained local AI access to approved read-only analytics.
