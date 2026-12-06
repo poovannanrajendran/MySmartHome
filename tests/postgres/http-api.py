@@ -83,6 +83,36 @@ try:
     status, body = get(base, f"/api/v1/devices/{other}/telemetry?source=simulator", f"Bearer {token}")
     assert status == 200 and json.loads(body)["observations"] == []
 
+    session_path = f"/api/v1/charging/sessions?device_id={device}&source=simulator"
+    assert get(base, session_path)[0] == 401
+    status, body = get(base, session_path, f"Bearer {token}")
+    payload = json.loads(body)
+    assert status == 200 and len(payload["sessions"]) == 1
+    assert payload["sessions"][0]["measured_wh"] is None
+    assert payload["sessions"][0]["state"] == "waiting"
+    status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000052&source=simulator", f"Bearer {token}")
+    session = json.loads(body)["sessions"][0]
+    assert status == 200 and session["estimated_wh"] == "50.000000"
+    assert session["measured_wh"] is None and session["missing_power"] and session["gap_exceeded"]
+    status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000051&source=simulator", f"Bearer {token}")
+    assert status == 200 and json.loads(body)["sessions"][0]["state"] == "interrupted"
+    query = urllib.parse.urlencode({"source": "simulator", "from": "2026-06-01T00:01:00Z", "to": "2026-06-01T00:02:00Z"})
+    status, body = get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")
+    assert status == 200 and [x["id"] for x in json.loads(body)["observations"]] == ["hist-d"]
+
+    query = urllib.parse.urlencode({"source": "simulator", "from": "2026-06-01T00:00:00Z", "to": "2026-06-01T00:01:00Z", "limit": 2})
+    status, body = get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")
+    page = json.loads(body)
+    assert status == 200 and [x["id"] for x in page["observations"]] == ["hist-a", "hist-b"]
+    query = urllib.parse.urlencode({"source": "simulator", "from": "2026-06-01T00:00:00Z", "to": "2026-06-01T00:01:00Z", "limit": 2, "cursor_time": page["next_cursor"]["time"], "cursor_id": page["next_cursor"]["id"]})
+    status, body = get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")
+    assert status == 200 and [x["id"] for x in json.loads(body)["observations"]] == ["hist-c"]
+    query = urllib.parse.urlencode({"source": "simulator", "from": "2026-06-01T00:00:00Z", "to": "2026-06-01T00:00:00.000000Z"})
+    assert get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")[0] == 400
+    subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000099','simulator',n::text,'2026-01-01T00:00:00Z'::timestamptz + n * interval '1 second','waiting',NULL FROM generate_series(1,10001) n"], check=True, stdout=subprocess.DEVNULL)
+    status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000099&source=simulator", f"Bearer {token}")
+    assert status == 422 and json.loads(body)["error"] == "projection_limit"
+
     subprocess.run([f"{bins}/pg_ctl", "-D", f"{socket_dir}/data", "-m", "fast", "-w", "stop"], check=True, stdout=subprocess.DEVNULL)
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:

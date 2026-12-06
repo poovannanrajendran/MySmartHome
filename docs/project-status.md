@@ -89,3 +89,11 @@ FR-012 now has a readiness endpoint with bounded database concurrency. The readi
 The loopback Next.js dashboard reads only authenticated simulator history. It shows per-page power, missing readings, and an accessible observation table with pagination. The dashboard contract tests first failed before its parser and custom-port support existed. Three tests, TypeScript, the production build and npm audit passed. The browser checks used a synthetic mock at desktop and 390 px. The documented demo separately rendered 2,400 W, 1,440 W and missing readings through the real Rust API and disposable PostgreSQL. Shared services and the charger were outside these checks.
 
 Next add OpenAPI, date filters and a read-only charging session history endpoint. Charger access stays parked.
+
+## Filtered telemetry and charging session API
+
+FR-004/006/012/015 advance with half-open UTC telemetry filters, cursor paging within the chosen bounds, and authenticated charging sessions scoped to device and source. The session response shares the CLI projection. It distinguishes estimated energy, unknown measured energy and interruption. A projection exceeding 10,000 observations or 1,000 sessions returns an explicit limit error. The OpenAPI document covers the current HTTP routes.
+
+The session route returned 404 before implementation. The disposable PostgreSQL HTTP suite then verified authentication, interruption, estimated energy with gap and missing-power flags, null measured energy, filtered cursor continuation, equal-bound rejection across timestamp precisions and the observation cap. Formatting, locked Rust checks, Clippy, 20 Rust tests and the pinned OpenAPI validator passed. No charger or shared services were contacted.
+
+Next add a durable session projection with paginated reads before showing session history in the dashboard. The current bounded replay is intended for short histories. Hardware validation stays paused.

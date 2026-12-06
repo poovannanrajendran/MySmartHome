@@ -100,6 +100,17 @@ pub fn history_page(
     limit: usize,
     cursor: Option<(&str, &str)>,
 ) -> io::Result<HistoryPage> {
+    history_page_filtered(device, source, limit, cursor, None, None)
+}
+
+pub fn history_page_filtered(
+    device: &str,
+    source: &str,
+    limit: usize,
+    cursor: Option<(&str, &str)>,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> io::Result<HistoryPage> {
     if !(1..=1000).contains(&limit) {
         return Err(error("history limit must be 1..=1000"));
     }
@@ -121,7 +132,8 @@ pub fn history_page(
     let mut tx = client.transaction().map_err(error)?;
     tx.batch_execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '5s'")
         .map_err(error)?;
-    let rows = match cursor_time {
+    let rows = if from.is_none() && to.is_none() {
+        match cursor_time {
         Some(time) => tx.query(
             "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND (observed_at, observation_id COLLATE \"C\") > ($4::text::timestamptz, $5::text COLLATE \"C\") ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT $3",
             &[&device, &source, &page_size, &time, &cursor_id],
@@ -131,7 +143,13 @@ pub fn history_page(
             &[&device, &source, &page_size],
         ),
     }
-    .map_err(error)?;
+        .map_err(error)?
+    } else {
+        tx.query(
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND ($4::text IS NULL OR (observed_at, observation_id COLLATE \"C\") > ($4::text::timestamptz, $5::text COLLATE \"C\")) AND ($6::text IS NULL OR observed_at >= $6::text::timestamptz) AND ($7::text IS NULL OR observed_at < $7::text::timestamptz) ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT $3",
+        &[&device, &source, &page_size, &cursor_time, &cursor_id, &from, &to],
+        ).map_err(error)?
+    };
     tx.commit().map_err(error)?;
     let has_more = rows.len() > limit;
     let observations: Vec<HistoryObservation> = rows
@@ -253,6 +271,27 @@ pub(crate) fn valid_timestamp(value: &str) -> bool {
 
 /// Reconstruct bounded session output from the ordered durable observation stream.
 pub fn sessions(device: &str, source: &str, limit: usize, max_gap_s: u64) -> io::Result<String> {
+    let (sessions, truncated) = project_sessions(device, source, limit, max_gap_s, false)?;
+    let mut output = String::new();
+    for session in sessions {
+        output.push_str(&session.render());
+    }
+    output.push_str(&format!("sessions_truncated={truncated}\n"));
+    Ok(output)
+}
+
+pub fn api_sessions(device: &str, source: &str) -> io::Result<Vec<SessionOutput>> {
+    let (sessions, _) = project_sessions(device, source, 1000, 900, true)?;
+    Ok(sessions.iter().map(ProjectedSession::output).collect())
+}
+
+fn project_sessions(
+    device: &str,
+    source: &str,
+    limit: usize,
+    max_gap_s: u64,
+    bounded: bool,
+) -> io::Result<(Vec<ProjectedSession>, bool)> {
     use postgres::fallible_iterator::FallibleIterator;
     if !(1..=1000).contains(&limit) || max_gap_s == 0 || max_gap_s > i64::MAX as u64 / 1_000_000 {
         return Err(error(
@@ -260,14 +299,32 @@ pub fn sessions(device: &str, source: &str, limit: usize, max_gap_s: u64) -> io:
         ));
     }
     let mut client = connect()?;
-    let stmt = client.prepare("SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\"").map_err(error)?;
+    if bounded {
+        client
+            .batch_execute("SET statement_timeout = '5s'; SET lock_timeout = '5s'")
+            .map_err(error)?;
+    }
+    let sql = if bounded {
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
+    } else {
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\""
+    };
+    let stmt = client.prepare(sql).map_err(error)?;
     let mut rows = client
         .query_raw(&stmt, &[&device, &source])
         .map_err(error)?;
+    let mut scanned = 0;
     let mut result = Vec::new();
     let mut current: Option<ProjectedSession> = None;
     let mut truncated = false;
     while let Some(row) = rows.next().map_err(error)? {
+        scanned += 1;
+        if bounded && scanned > 10000 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "projection limit",
+            ));
+        }
         let id: String = row.get(0);
         let time: String = row.get(1);
         let micros: i64 = row.get(2);
@@ -277,6 +334,12 @@ pub fn sessions(device: &str, source: &str, limit: usize, max_gap_s: u64) -> io:
             "charging" => {
                 if current.is_none() {
                     if result.len() == limit {
+                        if bounded {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "projection limit",
+                            ));
+                        }
                         truncated = true;
                         break;
                     }
@@ -334,12 +397,22 @@ pub fn sessions(device: &str, source: &str, limit: usize, max_gap_s: u64) -> io:
     if let Some(session) = current {
         result.push(session);
     }
-    let mut output = String::new();
-    for session in result {
-        output.push_str(&session.render());
-    }
-    output.push_str(&format!("sessions_truncated={truncated}\n"));
-    Ok(output)
+    Ok((result, truncated))
+}
+
+#[derive(serde::Serialize)]
+pub struct SessionOutput {
+    id: String,
+    start: String,
+    state: &'static str,
+    estimated_wh: Option<String>,
+    measured_wh: Option<String>,
+    covered_seconds: String,
+    completeness: &'static str,
+    missing_power: bool,
+    gap_exceeded: bool,
+    offline_observed_at: Option<String>,
+    end: Option<String>,
 }
 
 struct ProjectedSession {
@@ -369,25 +442,40 @@ impl ProjectedSession {
             offline: None,
         }
     }
-    fn render(&self) -> String {
+    fn output(&self) -> SessionOutput {
         let micro_wh = self.watt_us / 3600;
-        let estimated = if self.active_us == 0 {
-            "unknown".to_string()
-        } else {
-            format!("{}.{:06}", micro_wh / 1_000_000, micro_wh % 1_000_000)
-        };
+        SessionOutput {
+            id: self.id.clone(),
+            start: self.start.clone(),
+            state: self.state,
+            estimated_wh: (self.active_us > 0)
+                .then(|| format!("{}.{:06}", micro_wh / 1_000_000, micro_wh % 1_000_000)),
+            measured_wh: None,
+            covered_seconds: format!(
+                "{}.{:06}",
+                self.active_us / 1_000_000,
+                self.active_us % 1_000_000
+            ),
+            completeness: if self.partial { "partial" } else { "complete" },
+            missing_power: self.missing_power,
+            gap_exceeded: self.gap_exceeded,
+            offline_observed_at: self.offline.clone(),
+            end: None,
+        }
+    }
+    fn render(&self) -> String {
+        let result = self.output();
         format!(
-            "{}|{}|{}|estimated_wh={}|measured_wh=unknown|covered_seconds={}.{:06}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown\n",
-            encode_id(&self.id),
-            self.start,
-            self.state,
-            estimated,
-            self.active_us / 1_000_000,
-            self.active_us % 1_000_000,
-            if self.partial { "partial" } else { "complete" },
-            self.missing_power,
-            self.gap_exceeded,
-            self.offline.as_deref().unwrap_or("unknown")
+            "{}|{}|{}|estimated_wh={}|measured_wh=unknown|covered_seconds={}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown\n",
+            encode_id(&result.id),
+            result.start,
+            result.state,
+            result.estimated_wh.as_deref().unwrap_or("unknown"),
+            result.covered_seconds,
+            result.completeness,
+            result.missing_power,
+            result.gap_exceeded,
+            result.offline_observed_at.as_deref().unwrap_or("unknown")
         )
     }
 }

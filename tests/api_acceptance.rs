@@ -31,13 +31,16 @@ use tower::ServiceExt;
 
 struct Synthetic;
 impl HistoryReader for Synthetic {
-    fn read(
+    fn read_filtered(
         &self,
         device: &str,
         source: &str,
         limit: usize,
         cursor: Option<(&str, &str)>,
+        from: Option<&str>,
+        to: Option<&str>,
     ) -> io::Result<HistoryPage> {
+        assert!(from.is_none() && to.is_none());
         if source == "tuya_local" {
             return Err(io::Error::other("private database detail"));
         }
@@ -75,6 +78,7 @@ fn read_only_api_contract() {
             let body = to_bytes(r.into_body(), 10000).await.unwrap();
             (status, String::from_utf8(body.to_vec()).unwrap())
         }
+        assert_eq!(request(&app, "/api/v1/charging/sessions", None, "GET").await.0, StatusCode::UNAUTHORIZED);
         let base = "/api/v1/devices/00000000-0000-0000-0000-000000000001/telemetry";
         let response = app.clone().oneshot(Request::builder().uri(base).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.headers()["cache-control"], "no-store");

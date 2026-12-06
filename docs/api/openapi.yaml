@@ -1,0 +1,212 @@
+openapi: 3.1.1
+info:
+  title: MySmartHome local read-only API
+  version: 1.0.0
+servers:
+  - url: http://127.0.0.1:{port}
+    variables:
+      port:
+        default: '3000'
+paths:
+  /health/live:
+    get:
+      operationId: getLiveness
+      responses:
+        '200':
+          description: Process is serving HTTP.
+  /health/ready:
+    get:
+      operationId: getReadiness
+      responses:
+        '200':
+          description: PostgreSQL observations can be queried.
+        '503':
+          description: Storage is unavailable or the request limit is reached.
+  /api/v1/devices/{id}/telemetry:
+    get:
+      operationId: listDeviceTelemetry
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/Source'
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 1000, default: 100}
+        - name: from
+          in: query
+          description: Inclusive observed-time lower bound. Preserve filters on subsequent pages.
+          schema: {$ref: '#/components/schemas/UtcTime'}
+        - name: to
+          in: query
+          description: Exclusive observed-time upper bound. Must be after from when both are given.
+          schema: {$ref: '#/components/schemas/UtcTime'}
+        - name: cursor_time
+          in: query
+          description: UTC time from next_cursor. Supply together with cursor_id.
+          schema: {$ref: '#/components/schemas/UtcTime'}
+        - name: cursor_id
+          in: query
+          description: Encoded ID from next_cursor. URL-encode it as a query parameter.
+          schema: {type: string, maxLength: 1536}
+      responses:
+        '200':
+          description: Page ordered by observation time and ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TelemetryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /api/v1/charging/sessions:
+    get:
+      operationId: listChargingSessions
+      description: Reconstructs a device's history for one source using a 900-second maximum estimation gap. Results are bounded to 10,000 input observations and 1,000 sessions.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: device_id
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/Source'
+      responses:
+        '200':
+          description: Complete projection within the input and output limits. Session data may contain telemetry gaps.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionHistory'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422':
+          description: Projection exceeded the observation or session limit.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: {type: string, const: projection_limit}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Busy'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Local API token configured as 64 hexadecimal characters.
+  parameters:
+    Source:
+      name: source
+      in: query
+      required: true
+      schema: {$ref: '#/components/schemas/Source'}
+  responses:
+    BadRequest:
+      description: Invalid query parameters.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, const: Bearer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InternalError:
+      description: The server could not read history.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Busy:
+      description: The database operation limit is reached.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Source:
+      type: string
+      enum: [simulator, tuya_local]
+    UtcTime:
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?Z$'
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    Observation:
+      type: object
+      required: [id, observed_at, state, power_w]
+      properties:
+        id: {type: string}
+        observed_at: {$ref: '#/components/schemas/UtcTime'}
+        state: {type: string, enum: [waiting, charging, offline]}
+        power_w:
+          type: [integer, 'null']
+          minimum: 0
+          description: Power in watts. Null means missing.
+    TelemetryCursor:
+      type: object
+      required: [time, id]
+      properties:
+        time: {$ref: '#/components/schemas/UtcTime'}
+        id: {type: string, description: Percent-encoded observation ID.}
+    TelemetryPage:
+      type: object
+      required: [source, observations, next_cursor]
+      properties:
+        source: {$ref: '#/components/schemas/Source'}
+        observations:
+          type: array
+          items: {$ref: '#/components/schemas/Observation'}
+        next_cursor:
+          oneOf:
+            - $ref: '#/components/schemas/TelemetryCursor'
+            - type: 'null'
+    SessionHistory:
+      type: object
+      required: [device_id, source, sessions]
+      properties:
+        device_id: {type: string, format: uuid}
+        source: {$ref: '#/components/schemas/Source'}
+        sessions:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/ChargingSession'}
+    ChargingSession:
+      type: object
+      required: [id, start, state, estimated_wh, measured_wh, covered_seconds, completeness, missing_power, gap_exceeded, offline_observed_at, end]
+      properties:
+        id: {type: string, description: ID of the first charging observation.}
+        start: {$ref: '#/components/schemas/UtcTime'}
+        state: {type: string, enum: [charging, waiting, interrupted]}
+        estimated_wh:
+          type: [string, 'null']
+          pattern: '^\d+\.\d{6}$'
+          description: Watt-hours estimated from covered intervals and truncated to six decimal places. Null means no covered interval.
+        measured_wh:
+          type: 'null'
+          description: Measured counter energy is unavailable in this projection.
+        covered_seconds:
+          type: string
+          pattern: '^\d+\.\d{6}$'
+          description: Decimal seconds covered by the power estimate.
+        completeness:
+          type: string
+          enum: [complete, partial]
+          description: Coverage within the observations processed so far, including active sessions.
+        missing_power: {type: boolean}
+        gap_exceeded: {type: boolean}
+        offline_observed_at:
+          oneOf:
+            - $ref: '#/components/schemas/UtcTime'
+            - type: 'null'
+        end:
+          type: 'null'
+          description: Exact charging end is unknown from these observations.

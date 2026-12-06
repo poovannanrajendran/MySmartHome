@@ -15,24 +15,34 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
 pub trait HistoryReader: Send + Sync + 'static {
-    fn read(
+    fn read_filtered(
         &self,
         device: &str,
         source: &str,
         limit: usize,
         cursor: Option<(&str, &str)>,
+        from: Option<&str>,
+        to: Option<&str>,
     ) -> io::Result<HistoryPage>;
+    fn sessions(&self, _device: &str, _source: &str) -> io::Result<Vec<storage::SessionOutput>> {
+        Err(io::Error::other("not available"))
+    }
 }
 struct PostgresReader;
 impl HistoryReader for PostgresReader {
-    fn read(
+    fn read_filtered(
         &self,
         device: &str,
         source: &str,
         limit: usize,
         cursor: Option<(&str, &str)>,
+        from: Option<&str>,
+        to: Option<&str>,
     ) -> io::Result<HistoryPage> {
-        storage::history_page(device, source, limit, cursor)
+        storage::history_page_filtered(device, source, limit, cursor, from, to)
+    }
+    fn sessions(&self, device: &str, source: &str) -> io::Result<Vec<storage::SessionOutput>> {
+        storage::api_sessions(device, source)
     }
 }
 #[derive(Clone)]
@@ -54,6 +64,10 @@ pub fn router(token: String, reader: Arc<dyn HistoryReader>) -> Router {
         .route(
             "/api/v1/devices/{id}/telemetry",
             get(history).fallback(|| async { ApiError(StatusCode::METHOD_NOT_ALLOWED) }),
+        )
+        .route(
+            "/api/v1/charging/sessions",
+            get(session_history).fallback(|| async { ApiError(StatusCode::METHOD_NOT_ALLOWED) }),
         )
         .layer(middleware::from_fn(no_store))
         .with_state(state)
@@ -87,6 +101,7 @@ impl IntoResponse for ApiError {
             StatusCode::BAD_REQUEST => "invalid_request",
             StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
             StatusCode::SERVICE_UNAVAILABLE => "busy",
+            StatusCode::UNPROCESSABLE_ENTITY => "projection_limit",
             _ => "internal_error",
         };
         let mut response = (self.0, Json(ErrorBody { error: code })).into_response();
@@ -109,6 +124,8 @@ struct Params {
     limit: Option<usize>,
     cursor_time: Option<String>,
     cursor_id: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
 }
 #[derive(serde::Serialize)]
 struct HistoryResponse {
@@ -122,33 +139,19 @@ async fn history(
     headers: HeaderMap,
     query: Result<Query<Params>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Json<HistoryResponse>, ApiError> {
-    let supplied = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    if !bool::from(supplied.as_bytes().ct_eq(&state.token)) {
-        return Err(ApiError(StatusCode::UNAUTHORIZED));
-    }
+    authenticate(&headers, &state.token)?;
     let Query(p) = query.map_err(|_| ApiError(StatusCode::BAD_REQUEST))?;
     let limit = p.limit.unwrap_or(100);
-    let valid_id = id.len() == 36
-        && id.bytes().enumerate().all(|(i, b)| {
-            if [8, 13, 18, 23].contains(&i) {
-                b == b'-'
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        });
     let valid_cursor = match (&p.cursor_time, &p.cursor_id) {
         (None, None) => true,
         (Some(t), Some(i)) => storage::validate_cursor(t, i),
         _ => false,
     };
-    if !valid_id
+    if !valid_id(&id)
         || !matches!(p.source.as_str(), "simulator" | "tuya_local")
         || !(1..=1000).contains(&limit)
         || !valid_cursor
+        || !valid_range(p.from.as_deref(), p.to.as_deref())
     {
         return Err(ApiError(StatusCode::BAD_REQUEST));
     }
@@ -160,11 +163,13 @@ async fn history(
     let reader = state.reader.clone();
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let page = reader.read(
+        let page = reader.read_filtered(
             &id,
             &p.source,
             limit,
             p.cursor_time.as_deref().zip(p.cursor_id.as_deref()),
+            p.from.as_deref(),
+            p.to.as_deref(),
         )?;
         Ok::<_, io::Error>(HistoryResponse {
             source: p.source,
@@ -176,6 +181,93 @@ async fn history(
     result
         .map(Json)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+fn authenticate(headers: &HeaderMap, token: &[u8]) -> Result<(), ApiError> {
+    let supplied = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if bool::from(supplied.as_bytes().ct_eq(token)) {
+        Ok(())
+    } else {
+        Err(ApiError(StatusCode::UNAUTHORIZED))
+    }
+}
+fn valid_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
+fn valid_range(from: Option<&str>, to: Option<&str>) -> bool {
+    if !from.into_iter().chain(to).all(storage::valid_timestamp) {
+        return false;
+    }
+    let normalise = |v: &str| {
+        if v.len() == 20 {
+            format!("{}.000000Z", &v[..19])
+        } else {
+            v.to_owned()
+        }
+    };
+    match (from, to) {
+        (Some(a), Some(b)) => normalise(a) < normalise(b),
+        _ => true,
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SessionParams {
+    device_id: String,
+    source: String,
+}
+#[derive(serde::Serialize)]
+struct SessionResponse {
+    device_id: String,
+    source: String,
+    sessions: Vec<storage::SessionOutput>,
+}
+async fn session_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<SessionParams>, axum::extract::rejection::QueryRejection>,
+) -> Result<Json<SessionResponse>, ApiError> {
+    authenticate(&headers, &state.token)?;
+    let Query(p) = query.map_err(|_| ApiError(StatusCode::BAD_REQUEST))?;
+    if !valid_id(&p.device_id) || !matches!(p.source.as_str(), "simulator" | "tuya_local") {
+        return Err(ApiError(StatusCode::BAD_REQUEST));
+    }
+    let permit = state
+        .permits
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE))?;
+    let reader = state.reader.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let sessions = reader.sessions(&p.device_id, &p.source)?;
+        Ok::<_, io::Error>(SessionResponse {
+            device_id: p.device_id,
+            source: p.source,
+            sessions,
+        })
+    })
+    .await
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR))?;
+    result.map(Json).map_err(|e| {
+        ApiError(if e.kind() == io::ErrorKind::InvalidData {
+            StatusCode::UNPROCESSABLE_ENTITY
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        })
+    })
 }
 
 pub fn serve() -> io::Result<String> {
