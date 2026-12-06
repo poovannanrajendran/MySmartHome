@@ -71,3 +71,11 @@ Hosted macOS and Ubuntu workspace checks and Ubuntu PostgreSQL acceptance passed
 FR-004 and FR-015 advance with device- and source-scoped history pages. A UTC timestamp and encoded observation ID cursor gives deterministic ordering through equal timestamps. A forward-only composite index supports the seek. The legacy fixture command remains available. The CLI acceptance test failed at the missing command before implementation. The disposable PostgreSQL suite then passed with tied timestamps, page limits, source and device isolation, cursor escaping and the index check. Formatting, locked Rust check, Clippy and 18 Rust tests passed. Shared PostgreSQL and charger access were outside this checkpoint.
 
 Next build the authenticated read-only history API using synthetic fixtures. Production session query bounds, CSV and JSON export, and display-verified charger mapping remain pending.
+
+Hosted macOS and Ubuntu workspace checks and isolated PostgreSQL acceptance passed for bounded telemetry history.
+
+## Local history API
+
+The loopback Axum service exposes liveness and authenticated device telemetry history. It shares typed pages with the CLI, returns source provenance and missing power as JSON null, and caps concurrent database reads at four. Startup requires a configured bearer token. The router acceptance tests use synthetic readers. The startup test failed before the serve command existed, and the provenance assertion failed before the response included its source. Both passed after implementation. Locked Rust check, formatting, Clippy, 20 Rust tests and disposable PostgreSQL CLI regression checks passed.
+
+The API binds to loopback for development. Readiness, graceful shutdown, OpenAPI, date filters and the dashboard are pending. The initial API tests exercise the router and CLI separately from the real PostgreSQL regression suite. Next verify HTTP through the real PostgreSQL adapter using an isolated cluster and add the synthetic dashboard flow. Charger diagnostics remain paused.

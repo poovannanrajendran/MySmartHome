@@ -79,12 +79,12 @@ pub fn list(device: &str, source: &str) -> io::Result<String> {
 }
 
 /// Return one bounded observation-history page after an optional (time, id) cursor.
-pub fn history(
+pub fn history_page(
     device: &str,
     source: &str,
     limit: usize,
     cursor: Option<(&str, &str)>,
-) -> io::Result<String> {
+) -> io::Result<HistoryPage> {
     if !(1..=1000).contains(&limit) {
         return Err(error("history limit must be 1..=1000"));
     }
@@ -119,26 +119,77 @@ pub fn history(
     .map_err(error)?;
     tx.commit().map_err(error)?;
     let has_more = rows.len() > limit;
-    let mut output = String::new();
-    let mut next = None;
-    for row in rows.iter().take(limit) {
-        let id: String = row.get(0);
-        let time: String = row.get(1);
-        let state: String = row.get(2);
-        let power: Option<i32> = row.get(3);
-        output.push_str(&format!(
-            "{}|{time}|{state}|{}\n",
-            encode_id(&id),
-            power.map_or_else(|| "missing".into(), |p| p.to_string())
-        ));
-        next = Some((time, id));
-    }
-    if has_more {
-        if let Some((time, id)) = next {
-            output.push_str(&format!("next_cursor={time}|{}\n", encode_id(&id)));
-        }
+    let observations: Vec<HistoryObservation> = rows
+        .iter()
+        .take(limit)
+        .map(|row| HistoryObservation {
+            id: row.get(0),
+            observed_at: row.get(1),
+            state: row.get(2),
+            power_w: row.get(3),
+        })
+        .collect();
+    let next_cursor = if has_more {
+        observations.last().map(|o| HistoryCursor {
+            time: o.observed_at.clone(),
+            id: encode_id(&o.id),
+        })
     } else {
-        output.push_str("next_cursor=none\n");
+        None
+    };
+    Ok(HistoryPage {
+        observations,
+        next_cursor,
+    })
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct HistoryObservation {
+    pub id: String,
+    pub observed_at: String,
+    pub state: String,
+    pub power_w: Option<i32>,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct HistoryCursor {
+    pub time: String,
+    pub id: String,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct HistoryPage {
+    pub observations: Vec<HistoryObservation>,
+    pub next_cursor: Option<HistoryCursor>,
+}
+
+pub fn validate_cursor(time: &str, id: &str) -> bool {
+    valid_timestamp(time)
+        && !id.is_empty()
+        && id.len() <= 1536
+        && decode_id(id)
+            .is_some_and(|v| !v.is_empty() && v.chars().count() <= 128 && !v.contains('\0'))
+}
+
+pub fn history(
+    device: &str,
+    source: &str,
+    limit: usize,
+    cursor: Option<(&str, &str)>,
+) -> io::Result<String> {
+    let page = history_page(device, source, limit, cursor)?;
+    let mut output = String::new();
+    for o in page.observations {
+        output.push_str(&format!(
+            "{}|{}|{}|{}\n",
+            encode_id(&o.id),
+            o.observed_at,
+            o.state,
+            o.power_w
+                .map_or_else(|| "missing".into(), |p| p.to_string())
+        ));
+    }
+    match page.next_cursor {
+        Some(c) => output.push_str(&format!("next_cursor={}|{}\n", c.time, c.id)),
+        None => output.push_str("next_cursor=none\n"),
     }
     Ok(output)
 }

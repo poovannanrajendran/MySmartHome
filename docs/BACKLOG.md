@@ -21,4 +21,4 @@
 
 The headless collector now accepts pre-normalised observations from stdin and automatically retries PostgreSQL delivery from the spool. Follow with query bounds, queue health metrics and a verified hardware-profile producer. The tariff domain now passes exact-cost and clock-change tests. Next persist configurable rate versions and apply them to covered session intervals.
 
-Bounded device telemetry pages are available through the history CLI. FR-004/015 next need an authenticated versioned history endpoint, date filtering and export. Verify tied timestamps, missing power and source isolation at the API boundary with synthetic fixtures. Keep live charger validation paused until the owner resumes it.
+FR-004/012/015 now have bounded pages through the history CLI and a loopback telemetry endpoint with bearer authentication, source provenance and explicit missing power. Next connect the HTTP acceptance test to disposable PostgreSQL, add readiness and a synthetic dashboard flow, and document the contract in OpenAPI. Date filtering, export and production authentication remain open. Keep live charger validation paused until the owner resumes it.

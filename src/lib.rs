@@ -7,3 +7,5 @@ pub mod journal;
 pub mod simulator;
 pub mod storage;
 pub mod tariff;
+
+pub mod api;
