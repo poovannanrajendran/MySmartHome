@@ -6,9 +6,9 @@ use std::{
     process::ExitCode,
 };
 
-use smarthome_cli::{buffer, journal, storage};
+use smarthome_cli::{buffer, collector, journal, storage};
 
-const USAGE: &str = "Usage: smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
+const USAGE: &str = "Usage: smarthome collect <state-directory> | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
@@ -130,6 +130,21 @@ fn session_list(
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [command, directory] = args.as_slice()
+        && command == "collect"
+    {
+        return match collector::collect(
+            Path::new(directory),
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("smarthome: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match run(&args).and_then(|output| io::stdout().write_all(output.as_bytes())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

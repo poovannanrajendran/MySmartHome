@@ -14,12 +14,9 @@
 
 ### Current checkpoint
 
-- FR-004/005 partially verified: PostgreSQL and Rust CLI acceptance cover exact retries, conflicting identities and fabricated offline power. Session recovery, bounded application queries and outage buffering remain open.
-- FR-001/003: Free authorisation, app linking, key retrieval and one status read succeeded. Correlate data points with the physical display before enabling a normalised profile. Keep the retired charger identity distinct from its replacement.
-- FR-013 and deployment: validate webhook authentication, runner release invocation, privilege model and recovery before provisioning or production rollout.
+- FR-004–007 partially verified. The Rust observation CLI and disposable PostgreSQL tests cover replay identity, outage spooling and session reconstruction. Counter continuity is tested in the domain. Scheduled source polling, production query bounds, runtime queue metrics, durable counter epochs and measured session totals remain open.
+- FR-001/003. Free authorisation, app linking, key retrieval and one status read succeeded. Compare data points against the physical charger display before enabling a normalised profile. Keep the retired and replacement identities distinct.
+- FR-008. Build the tariff engine using synthetic, effective-dated rates. Add storage and session integration after the domain passes DST and exact-cost checks. Actual contracted rates require authorised tariff information.
+- FR-013 and deployment. Validate webhook authentication, the existing runner release command, privilege model and recovery before provisioning or production rollout.
 
-The Rust observation CLI now passes isolated acceptance for exact retries, conflicting identities and ordered reads across invocations. Next implement restart-safe session recovery and bounded application queries, then add durable outage buffering.
-
-The session CLI now reconstructs active and interrupted charging from stored observations, with explicit estimated-energy coverage. Next prove durable outage buffering and replay after restart. Build the charger profile only after display-based data-point verification using the new single-target capture tool.
-
-The operator-invoked spool now accepts synthetic observations without PostgreSQL and replays in FIFO order with exact-retry deduplication. Next integrate it with automatic collection and bounded retry, add queue health metrics and conflict operations, and persist counter epochs independently of estimated session energy.
+The headless collector now accepts pre-normalised observations from stdin and automatically retries PostgreSQL delivery from the spool. Follow with query bounds, queue health metrics and a verified hardware-profile producer. The tariff domain now passes exact-cost and clock-change tests. Next persist configurable rate versions and apply them to covered session intervals.

@@ -211,22 +211,49 @@ pub fn enqueue(
 pub fn replay(dir: &Path) -> io::Result<String> {
     let mut count = 0;
     while count < MAX_ITEMS {
-        // Release the local lock after each acknowledgement, allowing collectors to enqueue.
-        let mut queue = Queue::open(dir)?;
-        let Some(item) = queue.items.first() else {
+        if !replay_one(dir)? {
             break;
-        };
-        let (device, source, id, time, state, power) = parse(item)?;
-        storage::ingest(&device, &source, &id, &time, &state, power).map_err(|e| {
-            if e.to_string() == "conflicting observation identity" {
-                err("observation replay conflict; pending items retained")
-            } else {
-                err("observation replay failed; pending items retained")
-            }
-        })?;
-        queue.items.remove(0);
-        queue.commit(dir)?;
+        }
         count += 1;
     }
     Ok(format!("replayed={count}\n"))
+}
+
+/// Commit one FIFO item without holding the queue lock during network I/O.
+pub fn replay_one(dir: &Path) -> io::Result<bool> {
+    // Serialise consumers separately, so a slow database never blocks producers.
+    drop(Queue::open(dir)?);
+    let consumer_path = dir.join("consumer.lock");
+    check_file(&consumer_path)?;
+    let consumer = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(consumer_path)?;
+    consumer.lock()?;
+    let item = {
+        let queue = Queue::open(dir)?;
+        queue.items.first().cloned()
+    };
+    let Some(item) = item else { return Ok(false) };
+    let (device, source, id, time, state, power) = parse(&item)?;
+    storage::ingest(&device, &source, &id, &time, &state, power).map_err(|e| {
+        if e.to_string() == "conflicting observation identity" {
+            err("observation replay conflict; pending items retained")
+        } else {
+            err("observation replay failed; pending items retained")
+        }
+    })?;
+    let mut queue = Queue::open(dir)?;
+    if queue.items.first() == Some(&item) {
+        queue.items.remove(0);
+        queue.commit(dir)?;
+    }
+    Ok(true)
+}
+
+/// Return the number of pending records without exposing their contents.
+pub fn pending_count(dir: &Path) -> io::Result<usize> {
+    Ok(Queue::open(dir)?.items.len())
 }

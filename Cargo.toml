@@ -12,4 +12,6 @@ name = "smarthome"
 path = "src/main.rs"
 
 [dependencies]
+chrono = { version = "=0.4.42", default-features = false, features = ["std"] }
+chrono-tz = "=0.10.4"
 postgres = "=0.19.14"

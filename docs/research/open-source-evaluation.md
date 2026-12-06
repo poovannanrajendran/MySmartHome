@@ -51,3 +51,7 @@ Review Chrono/chrono-tz, rust_decimal, UUID, Secrecy, Clap, Thiserror and Anyhow
 The first synchronous observation CLI uses rust-postgres `postgres` 0.19.14. Upstream declares Rust 1.85 and the project builds it with pinned Rust 1.93.1 on macOS ARM64. This scope requires typed PostgreSQL parameters and transactions from a CLI. The eventual async service pool and migration runner are separate decisions. [Upstream crate manifest](https://github.com/rust-postgres/rust-postgres/blob/master/postgres/Cargo.toml)
 
 The lock resolves postgres-protocol 0.6.13, ctutils 0.4.8 and Tokio 1.54.1. These versions are outside the affected ranges of the advisory entries reviewed for those packages. Full lockfile advisory CI remains a separate verification task. [PostgreSQL protocol advisory](https://rustsec.org/advisories/RUSTSEC-2026-0180.html) · [ctutils advisory](https://rustsec.org/advisories/RUSTSEC-2026-0385.html) · [Tokio advisories](https://rustsec.org/advisories/RUSTSEC-2026-0386.html)
+
+## London time-of-use domain dependencies
+
+The tariff calculation uses `chrono` 0.4.42 without default features and `chrono-tz` 0.10.4, pinned in the manifest and lock. The published packages declare Rust 1.62 and 1.65 respectively and use MIT or Apache-2.0 licensing. The timezone package embeds IANA 2025b rules. Review timezone rule changes when updating the lock. [Chrono manifest](https://docs.rs/crate/chrono/0.4.42/source/Cargo.toml) · [chrono-tz source](https://docs.rs/crate/chrono-tz/0.10.4/source/)

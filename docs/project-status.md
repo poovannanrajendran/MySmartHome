@@ -51,3 +51,15 @@ The operator-invoked Rust spool now writes validated observations to an owner-pr
 The domain counter tracker accepts exact integer milliwatt-hours, separates verified reset from an ambiguous drop, retains the last valid reading, and skips publication across unverified continuity or long gaps. Database persistence and merging measured deltas into sessions remain pending. The charger profile still awaits independent display comparison.
 
 The previous binary rejected the new spool command as expected. The final isolated PostgreSQL suite preserved readings during an outage and recovered both a newly committed reading and an already committed exact retry. It also checked conflicts, malformed dates, corrupted spool preservation, permissions and the item cap. The locked Rust checks, 11 Rust tests, shell lint and eight offline capture tests passed. No shared PostgreSQL or charger was contacted.
+
+Hosted CI for the outage spool and counter continuity checkpoint passed the macOS and Ubuntu workspace jobs and the Ubuntu PostgreSQL acceptance job.
+
+## Automatic delivery and tariff domain
+
+The headless collector accepts bounded pre-normalised observation records, acknowledges durable spool writes and retries PostgreSQL delivery while input is open. It keeps enqueue independent of database I/O and serialises competing replay workers per spool. EOF reports pending work after any in-flight attempt; a later process can retry it. This advances FR-004/005. Source polling, a supervised deployment and live queue health metrics remain pending.
+
+The effective-dated tariff domain prices constant-power UTC intervals using configured Europe/London bands and exact rational micro-pence. Seven tests cover the hypothetical £0.504 example, midnight, a mid-minute rate change, both clock changes, invalid coverage and overflow. This advances FR-008. It has no contracted rate values, persistent rate configuration or linkage to session intervals yet.
+
+The collector command and tariff import failed as expected before implementation. The final locked build, check, Clippy, formatting and 18 Rust tests passed. The focused disposable PostgreSQL collector test recovered from a stopped database without manual replay, then verified EOF persistence and redacted malformed-input failure. The comparison of new live charger readings against the display remains pending.
+
+The full disposable PostgreSQL suite and eight offline capture tests passed. The collector fixture now closes its FIFO writer in a subshell before restarting PostgreSQL, so the daemon cannot hold the writer open and prevent EOF. Continue offline with bounded telemetry history for the read-only API and dashboard. Live charger work is paused at the owner's request.

@@ -1,12 +1,14 @@
 #!/bin/sh
 # Run against a new socket-only cluster. Inherited libpq settings are ignored.
 set -eu
+export LC_ALL=C
 case $# in
   1) bins=$1; cli= ;;
   2) bins=$1; cli=$2 ;;
   *) echo 'Usage: sh tests/postgres/run-local.sh /path/to/postgresql/bin [/path/to/smarthome]' >&2; exit 2 ;;
 esac
 case "$bins" in /*) ;; *) exit 2 ;; esac
+case "$cli" in ""|/*) ;; *) cli="$PWD/$cli" ;; esac
 root=$(mktemp -d /tmp/mshpg.XXXXXX)
 cleanup() {
   "$bins/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true
@@ -22,4 +24,6 @@ if [ -n "$cli" ]; then
   env -i PATH="$PATH" sh "$(dirname "$0")/cli-replay.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/session-projection.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/durable-buffer.sh" "$cli" "$root" "$root/buffer-state"
+  "$bins/pg_ctl" -D "$root/data" -m fast -w stop >/dev/null
+  env -i PATH="$PATH" sh "$(dirname "$0")/automatic-collector.sh" "$bins" "$cli"
 fi
