@@ -21,8 +21,10 @@ trap 'exit 1' HUP INT TERM
 env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -f "$(dirname "$0")/replay.sql"
 if [ -n "$cli" ]; then
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -f "$(dirname "$0")/../../migrations/0001_observations.sql"
+  env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -f "$(dirname "$0")/../../migrations/0002_observation_history_cursor.sql"
   env -i PATH="$PATH" sh "$(dirname "$0")/cli-replay.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/session-projection.sh" "$cli" "$root"
+  env -i PATH="$PATH" sh "$(dirname "$0")/history-pagination.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/durable-buffer.sh" "$cli" "$root" "$root/buffer-state"
   "$bins/pg_ctl" -D "$root/data" -m fast -w stop >/dev/null
   env -i PATH="$PATH" sh "$(dirname "$0")/automatic-collector.sh" "$bins" "$cli"

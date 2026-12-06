@@ -19,7 +19,13 @@ cargo build --locked
 sh tests/postgres/run-local.sh /absolute/path/to/postgresql/bin "$PWD/target/debug/smarthome"
 ```
 
-The synthetic CLI uses explicit PostgreSQL Unix-socket settings. It tests exact retries, conflicting identities, chronological reads across process invocations and UTC timestamps. Readback is intended for a small test fixture. An application-facing query will need pagination and a bounded response.
+The synthetic CLI uses explicit PostgreSQL Unix-socket settings. It tests exact retries, conflicting identities, chronological reads across process invocations and UTC timestamps. The legacy `observation list` command is for small fixtures. Use bounded history for interactive reads:
+
+```text
+smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]
+```
+
+History returns up to 1,000 rows per page in ascending observation time and ID order. Output contains the percent-encoded observation ID, UTC timestamp, state, and watts or `missing`, separated by `|`. Pass the two values from the `next_cursor` line as separate arguments with the same device and source. `next_cursor=none` marks the end. Pages reflect committed data at query time. A late observation ordered before a previously issued cursor requires restarting the read to see it. Apply the history index migration before using this path for larger datasets.
 
 The PostgreSQL acceptance harness also runs the session CLI. With the existing Unix-socket connection variables set for an isolated test database, use `smarthome session list <device-uuid> <source> <limit> [max-gap-seconds]`. It reconstructs the oldest sessions from stored observations and reports whether the limit cut off the result. The default maximum interval for power estimation is 900 seconds.
 

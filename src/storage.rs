@@ -78,6 +78,71 @@ pub fn list(device: &str, source: &str) -> io::Result<String> {
     Ok(output)
 }
 
+/// Return one bounded observation-history page after an optional (time, id) cursor.
+pub fn history(
+    device: &str,
+    source: &str,
+    limit: usize,
+    cursor: Option<(&str, &str)>,
+) -> io::Result<String> {
+    if !(1..=1000).contains(&limit) {
+        return Err(error("history limit must be 1..=1000"));
+    }
+    let cursor_id = if let Some((time, id)) = cursor {
+        if !valid_timestamp(time) || id.is_empty() || id.len() > 1536 {
+            return Err(error("invalid history cursor"));
+        }
+        let decoded = decode_id(id).ok_or_else(|| error("invalid history cursor"))?;
+        if decoded.is_empty() || decoded.chars().count() > 128 || decoded.contains('\0') {
+            return Err(error("invalid history cursor"));
+        }
+        Some(decoded)
+    } else {
+        None
+    };
+    let cursor_time = cursor.map(|(time, _)| time);
+    let page_size = i64::try_from(limit + 1).map_err(error)?;
+    let mut client = connect()?;
+    let mut tx = client.transaction().map_err(error)?;
+    tx.batch_execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '5s'")
+        .map_err(error)?;
+    let rows = match cursor_time {
+        Some(time) => tx.query(
+            "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND (observed_at, observation_id COLLATE \"C\") > ($4::text::timestamptz, $5::text COLLATE \"C\") ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT $3",
+            &[&device, &source, &page_size, &time, &cursor_id],
+        ),
+        None => tx.query(
+            "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT $3",
+            &[&device, &source, &page_size],
+        ),
+    }
+    .map_err(error)?;
+    tx.commit().map_err(error)?;
+    let has_more = rows.len() > limit;
+    let mut output = String::new();
+    let mut next = None;
+    for row in rows.iter().take(limit) {
+        let id: String = row.get(0);
+        let time: String = row.get(1);
+        let state: String = row.get(2);
+        let power: Option<i32> = row.get(3);
+        output.push_str(&format!(
+            "{}|{time}|{state}|{}\n",
+            encode_id(&id),
+            power.map_or_else(|| "missing".into(), |p| p.to_string())
+        ));
+        next = Some((time, id));
+    }
+    if has_more {
+        if let Some((time, id)) = next {
+            output.push_str(&format!("next_cursor={time}|{}\n", encode_id(&id)));
+        }
+    } else {
+        output.push_str("next_cursor=none\n");
+    }
+    Ok(output)
+}
+
 pub(crate) fn valid_timestamp(value: &str) -> bool {
     let b = value.as_bytes();
     if b.len() != 20 && b.len() != 27 {
@@ -273,6 +338,23 @@ fn encode_id(id: &str) -> String {
         }
     }
     result
+}
+
+fn decode_id(id: &str) -> Option<String> {
+    let bytes = id.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(index + 1..index + 3)?).ok()?;
+            decoded.push(u8::from_str_radix(hex, 16).ok()?);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
 }
 
 #[cfg(test)]

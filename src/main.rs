@@ -8,7 +8,7 @@ use std::{
 
 use smarthome_cli::{buffer, collector, journal, storage};
 
-const USAGE: &str = "Usage: smarthome collect <state-directory> | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source>";
+const USAGE: &str = "Usage: smarthome collect <state-directory> | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]";
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
@@ -58,6 +58,22 @@ fn run(args: &[OsString]) -> io::Result<String> {
         [command, action, device, source] if command == "observation" && action == "list" => {
             storage::list(&device.to_string_lossy(), &source.to_string_lossy())
         }
+        [command, action, device, source, limit]
+            if command == "observation" && action == "history" =>
+        {
+            history_list(device, source, limit, None)
+        }
+        [
+            command,
+            action,
+            device,
+            source,
+            limit,
+            cursor_time,
+            cursor_id,
+        ] if command == "observation" && action == "history" => {
+            history_list(device, source, limit, Some((cursor_time, cursor_id)))
+        }
         [command, action, device, source, id, time, state, power]
             if command == "observation" && action == "ingest" =>
         {
@@ -98,6 +114,28 @@ fn run(args: &[OsString]) -> io::Result<String> {
         }
         _ => Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE)),
     }
+}
+
+fn history_list(
+    device: &OsString,
+    source: &OsString,
+    limit: &OsString,
+    cursor: Option<(&OsString, &OsString)>,
+) -> io::Result<String> {
+    let limit = limit
+        .to_str()
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid history limit"))?;
+    let cursor = cursor.map(|(time, id)| (time.to_string_lossy(), id.to_string_lossy()));
+    let cursor = cursor
+        .as_ref()
+        .map(|(time, id)| (time.as_ref(), id.as_ref()));
+    storage::history(
+        &device.to_string_lossy(),
+        &source.to_string_lossy(),
+        limit,
+        cursor,
+    )
 }
 
 fn session_list(

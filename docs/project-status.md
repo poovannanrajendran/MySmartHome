@@ -63,3 +63,11 @@ The effective-dated tariff domain prices constant-power UTC intervals using conf
 The collector command and tariff import failed as expected before implementation. The final locked build, check, Clippy, formatting and 18 Rust tests passed. The focused disposable PostgreSQL collector test recovered from a stopped database without manual replay, then verified EOF persistence and redacted malformed-input failure. The comparison of new live charger readings against the display remains pending.
 
 The full disposable PostgreSQL suite and eight offline capture tests passed. The collector fixture now closes its FIFO writer in a subshell before restarting PostgreSQL, so the daemon cannot hold the writer open and prevent EOF. Continue offline with bounded telemetry history for the read-only API and dashboard. Live charger work is paused at the owner's request.
+
+Hosted macOS and Ubuntu workspace checks and Ubuntu PostgreSQL acceptance passed for the collector and tariff checkpoint.
+
+## Bounded telemetry history
+
+FR-004 and FR-015 advance with device- and source-scoped history pages. A UTC timestamp and encoded observation ID cursor gives deterministic ordering through equal timestamps. A forward-only composite index supports the seek. The legacy fixture command remains available. The CLI acceptance test failed at the missing command before implementation. The disposable PostgreSQL suite then passed with tied timestamps, page limits, source and device isolation, cursor escaping and the index check. Formatting, locked Rust check, Clippy and 18 Rust tests passed. Shared PostgreSQL and charger access were outside this checkpoint.
+
+Next build the authenticated read-only history API using synthetic fixtures. Production session query bounds, CSV and JSON export, and display-verified charger mapping remain pending.
