@@ -1,7 +1,7 @@
 //! Socket-only observation repository. All observations here are explicitly supplied.
 use std::{env, io, path::Path, time::Duration};
 
-use postgres::{Client, Config, NoTls};
+use postgres::{Client, Config, GenericClient, NoTls};
 
 fn error(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
@@ -292,7 +292,6 @@ fn project_sessions(
     max_gap_s: u64,
     bounded: bool,
 ) -> io::Result<(Vec<ProjectedSession>, bool)> {
-    use postgres::fallible_iterator::FallibleIterator;
     if !(1..=1000).contains(&limit) || max_gap_s == 0 || max_gap_s > i64::MAX as u64 / 1_000_000 {
         return Err(error(
             "limit must be 1..=1000 and max gap must be a positive representable number of seconds",
@@ -304,6 +303,18 @@ fn project_sessions(
             .batch_execute("SET statement_timeout = '5s'; SET lock_timeout = '5s'")
             .map_err(error)?;
     }
+    project_with(&mut client, device, source, limit, max_gap_s, bounded)
+}
+
+fn project_with(
+    client: &mut impl GenericClient,
+    device: &str,
+    source: &str,
+    limit: usize,
+    max_gap_s: u64,
+    bounded: bool,
+) -> io::Result<(Vec<ProjectedSession>, bool)> {
+    use postgres::fallible_iterator::FallibleIterator;
     let sql = if bounded {
         "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
     } else {
@@ -404,11 +415,11 @@ fn project_sessions(
 pub struct SessionOutput {
     id: String,
     start: String,
-    state: &'static str,
+    state: String,
     estimated_wh: Option<String>,
     measured_wh: Option<String>,
     covered_seconds: String,
-    completeness: &'static str,
+    completeness: String,
     missing_power: bool,
     gap_exceeded: bool,
     offline_observed_at: Option<String>,
@@ -447,7 +458,7 @@ impl ProjectedSession {
         SessionOutput {
             id: self.id.clone(),
             start: self.start.clone(),
-            state: self.state,
+            state: self.state.into(),
             estimated_wh: (self.active_us > 0)
                 .then(|| format!("{}.{:06}", micro_wh / 1_000_000, micro_wh % 1_000_000)),
             measured_wh: None,
@@ -456,7 +467,7 @@ impl ProjectedSession {
                 self.active_us / 1_000_000,
                 self.active_us % 1_000_000
             ),
-            completeness: if self.partial { "partial" } else { "complete" },
+            completeness: if self.partial { "partial" } else { "complete" }.into(),
             missing_power: self.missing_power,
             gap_exceeded: self.gap_exceeded,
             offline_observed_at: self.offline.clone(),
@@ -528,4 +539,121 @@ mod tests {
             assert!(!valid_timestamp(invalid));
         }
     }
+}
+
+/// Atomically rebuild a bounded scope from a single database snapshot.
+pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
+    if !matches!(source, "simulator" | "tuya_local") {
+        return Err(error("invalid source"));
+    }
+    let mut client = connect()?;
+    client
+        .batch_execute("SET statement_timeout = '5s'; SET lock_timeout = '5s'")
+        .map_err(error)?;
+    // Acquire before the repeatable-read snapshot, so a queued refresh sees its predecessor.
+    client
+        .query_one(
+            "SELECT pg_advisory_lock(hashtextextended(($1::text::uuid)::text || ':' || $2, 0))",
+            &[&device, &source],
+        )
+        .map_err(error)?;
+    let mut tx = client
+        .build_transaction()
+        .isolation_level(postgres::IsolationLevel::RepeatableRead)
+        .start()
+        .map_err(error)?;
+    let (sessions, _) = project_with(&mut tx, device, source, 1000, 900, true)?;
+    let count: i64 = tx.query_one("SELECT count(*) FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?.get(0);
+    tx.execute("INSERT INTO mysmarthome.session_refresh(device_id,source,generation,observation_count) VALUES ($1::text::uuid,$2,1,$3) ON CONFLICT(device_id,source) DO UPDATE SET generation=mysmarthome.session_refresh.generation+1, observation_count=EXCLUDED.observation_count, refreshed_at=clock_timestamp()", &[&device,&source,&count]).map_err(error)?;
+    tx.execute(
+        "DELETE FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2",
+        &[&device, &source],
+    )
+    .map_err(error)?;
+    for session in sessions {
+        let s = session.output();
+        tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at]).map_err(error)?;
+    }
+    tx.commit().map_err(error)?;
+    Ok("refreshed\n".into())
+}
+
+#[derive(serde::Serialize)]
+pub struct SessionCursor {
+    pub time: String,
+    pub id: String,
+    pub generation: i64,
+}
+#[derive(serde::Serialize)]
+pub struct SessionPage {
+    pub sessions: Vec<SessionOutput>,
+    pub next_cursor: Option<SessionCursor>,
+    pub refreshed_at: String,
+    pub stale: bool,
+}
+
+pub fn session_page(
+    device: &str,
+    source: &str,
+    limit: usize,
+    cursor: Option<(&str, &str, i64)>,
+) -> io::Result<SessionPage> {
+    let mut client = connect()?;
+    let mut tx = client
+        .build_transaction()
+        .isolation_level(postgres::IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .map_err(error)?;
+    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='5s'")
+        .map_err(error)?;
+    let meta=tx.query_opt("SELECT generation, observation_count, to_char(refreshed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound,"projection unbuilt"))?;
+    let generation: i64 = meta.get(0);
+    let count: i64 = meta.get(1);
+    if cursor.is_some_and(|c| c.2 != generation) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "projection changed",
+        ));
+    }
+    let stale:bool=tx.query_one("SELECT EXISTS(SELECT 1 FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2 OFFSET $3 LIMIT 1)", &[&device,&source,&count]).map_err(error)?.get(0);
+    let time = cursor.map(|c| c.0);
+    let id = cursor.and_then(|c| decode_id(c.1));
+    let size = (limit + 1) as i64;
+    let rows=tx.query("SELECT id,to_char(start_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),state,estimated_wh::text,covered_seconds::text,completeness,missing_power,gap_exceeded,to_char(offline_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2 AND ($3::text IS NULL OR (start_at,id COLLATE \"C\") > ($3::text::timestamptz,$4::text COLLATE \"C\")) ORDER BY start_at,id COLLATE \"C\" LIMIT $5", &[&device,&source,&time,&id,&size]).map_err(error)?;
+    let more = rows.len() > limit;
+    let sessions: Vec<_> = rows
+        .iter()
+        .take(limit)
+        .map(|r| SessionOutput {
+            id: r.get(0),
+            start: r.get(1),
+            state: r.get(2),
+            estimated_wh: r.get(3),
+            measured_wh: None,
+            covered_seconds: r.get(4),
+            completeness: r.get(5),
+            missing_power: r.get(6),
+            gap_exceeded: r.get(7),
+            offline_observed_at: r.get(8),
+            end: None,
+        })
+        .collect();
+    let next_cursor = if more {
+        sessions.last().map(|s| SessionCursor {
+            time: s.start.clone(),
+            id: encode_id(&s.id),
+            generation,
+        })
+    } else {
+        None
+    };
+    let refreshed_at = meta.get(2);
+    tx.commit().map_err(error)?;
+    Ok(SessionPage {
+        sessions,
+        next_cursor,
+        refreshed_at,
+        stale,
+    })
 }

@@ -86,8 +86,12 @@ try:
     session_path = f"/api/v1/charging/sessions?device_id={device}&source=simulator"
     assert get(base, session_path)[0] == 401
     status, body = get(base, session_path, f"Bearer {token}")
+    assert status == 404 and json.loads(body)["error"] == "projection_unbuilt"
+    for scope in (device, "00000000-0000-0000-0000-000000000052", "00000000-0000-0000-0000-000000000051"):
+        subprocess.run([cli, "session", "refresh", scope, "simulator"], env=env, check=True, stdout=subprocess.DEVNULL)
+    status, body = get(base, session_path, f"Bearer {token}")
     payload = json.loads(body)
-    assert status == 200 and len(payload["sessions"]) == 1
+    assert status == 200 and not payload["stale"] and len(payload["sessions"]) == 1
     assert payload["sessions"][0]["measured_wh"] is None
     assert payload["sessions"][0]["state"] == "waiting"
     status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000052&source=simulator", f"Bearer {token}")
@@ -96,6 +100,38 @@ try:
     assert session["measured_wh"] is None and session["missing_power"] and session["gap_exceeded"]
     status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000051&source=simulator", f"Bearer {token}")
     assert status == 200 and json.loads(body)["sessions"][0]["state"] == "interrupted"
+    # Pagination remains stable until an explicit refresh; late input marks stale.
+    paged = "00000000-0000-0000-0000-000000000097"
+    def ingest(identifier, stamp, state, power):
+        return subprocess.run([cli, "observation", "ingest", paged, "simulator", identifier, stamp, state, power], env=env, check=True, stdout=subprocess.PIPE, text=True).stdout
+    ingest("one", "2026-01-01T00:00:00Z", "charging", "100")
+    ingest("off", "2026-01-01T00:01:00Z", "offline", "missing")
+    ingest("two", "2026-01-01T00:02:00Z", "charging", "200")
+    subprocess.run([cli, "session", "refresh", paged, "simulator"], env=env, check=True, stdout=subprocess.DEVNULL)
+    paged_path = f"/api/v1/charging/sessions?device_id={paged}&source=simulator&limit=1"
+    status, body = get(base, paged_path, f"Bearer {token}")
+    first = json.loads(body)
+    assert status == 200 and [x["id"] for x in first["sessions"]] == ["one"] and not first["stale"]
+    cursor = first["next_cursor"]
+    suffix = urllib.parse.urlencode({"cursor_time": cursor["time"], "cursor_id": cursor["id"], "cursor_generation": cursor["generation"]})
+    status, body = get(base, paged_path + "&" + suffix, f"Bearer {token}")
+    assert status == 200 and [x["id"] for x in json.loads(body)["sessions"]] == ["two"]
+    assert ingest("two", "2026-01-01T00:02:00Z", "charging", "200").strip() == "duplicate"
+    assert not json.loads(get(base, paged_path, f"Bearer {token}")[1])["stale"]
+    ingest("late", "2026-01-01T00:00:30Z", "charging", "100")
+    assert json.loads(get(base, paged_path, f"Bearer {token}")[1])["stale"]
+    subprocess.run([cli, "session", "refresh", paged, "simulator"], env=env, check=True, stdout=subprocess.DEVNULL)
+    status, body = get(base, paged_path + "&" + suffix, f"Bearer {token}")
+    assert status == 409 and json.loads(body)["error"] == "projection_changed"
+    status, body = get(base, paged_path, f"Bearer {token}")
+    assert status == 200 and not json.loads(body)["stale"] and json.loads(body)["sessions"][0]["estimated_wh"] == "0.833333"
+    before = json.loads(body)
+    subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000097','simulator','extra-' || n,'2026-02-01T00:00:00Z'::timestamptz + n * interval '1 second','waiting',NULL FROM generate_series(1,10001) n"], check=True, stdout=subprocess.DEVNULL)
+    failed = subprocess.run([cli, "session", "refresh", paged, "simulator"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert failed.returncode != 0
+    status, body = get(base, paged_path, f"Bearer {token}")
+    preserved = json.loads(body)
+    assert status == 200 and preserved["stale"] and preserved["sessions"] == before["sessions"] and preserved["next_cursor"] == before["next_cursor"]
     query = urllib.parse.urlencode({"source": "simulator", "from": "2026-06-01T00:01:00Z", "to": "2026-06-01T00:02:00Z"})
     status, body = get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")
     assert status == 200 and [x["id"] for x in json.loads(body)["observations"]] == ["hist-d"]
@@ -111,7 +147,9 @@ try:
     assert get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")[0] == 400
     subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000099','simulator',n::text,'2026-01-01T00:00:00Z'::timestamptz + n * interval '1 second','waiting',NULL FROM generate_series(1,10001) n"], check=True, stdout=subprocess.DEVNULL)
     status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000099&source=simulator", f"Bearer {token}")
-    assert status == 422 and json.loads(body)["error"] == "projection_limit"
+    assert status == 404 and json.loads(body)["error"] == "projection_unbuilt"
+    result = subprocess.run([cli, "session", "refresh", "00000000-0000-0000-0000-000000000099", "simulator"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert result.returncode != 0
 
     subprocess.run([f"{bins}/pg_ctl", "-D", f"{socket_dir}/data", "-m", "fast", "-w", "stop"], check=True, stdout=subprocess.DEVNULL)
     deadline = time.monotonic() + 3
@@ -122,6 +160,10 @@ try:
     else:
         raise RuntimeError("readiness stayed healthy after PostgreSQL stopped")
     assert get(base, "/health/live")[0] == 200
+    subprocess.run([f"{bins}/pg_ctl", "-D", f"{socket_dir}/data", "-l", f"{socket_dir}/postgres.log", "-o", f"-c listen_addresses='' -k {socket_dir}", "-w", "start"], env={**os.environ, "LC_ALL": "C"}, check=True, stdout=subprocess.DEVNULL)
+    status, body = get(base, paged_path, f"Bearer {token}")
+    assert status == 200 and json.loads(body) == preserved
+    subprocess.run([f"{bins}/pg_ctl", "-D", f"{socket_dir}/data", "-m", "fast", "-w", "stop"], check=True, stdout=subprocess.DEVNULL)
 finally:
     server.terminate()
     try:

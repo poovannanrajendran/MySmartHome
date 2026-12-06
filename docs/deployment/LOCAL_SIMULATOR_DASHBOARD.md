@@ -45,6 +45,7 @@ Set `pg_bin` to the absolute directory containing your existing PostgreSQL binar
   "$bin" observation ingest "$device" simulator charging-10a 2026-05-01T00:10:00Z charging 2400
   "$bin" observation ingest "$device" simulator charging-6a 2026-05-01T00:25:00Z charging 1440
   "$bin" observation ingest "$device" simulator power-loss 2026-05-01T00:40:00Z offline missing
+  "$bin" session refresh "$device" simulator
   "$bin" serve &
   api_pid=$!
   node apps/dashboard/node_modules/next/dist/bin/next start apps/dashboard \
@@ -55,3 +56,5 @@ Set `pg_bin` to the absolute directory containing your existing PostgreSQL binar
 ```
 
 Open [http://127.0.0.1:3001](http://127.0.0.1:3001). The history includes waiting, charging at 2.40 kW and 1.44 kW, and a simulated power loss. The chart preserves missing readings. Press Ctrl-C in the launching shell to stop the services and clear the disposable database.
+
+The same demo also builds the session projection. Its read API is described in the [local API guide](LOCAL_HISTORY_API.md).

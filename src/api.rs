@@ -24,7 +24,13 @@ pub trait HistoryReader: Send + Sync + 'static {
         from: Option<&str>,
         to: Option<&str>,
     ) -> io::Result<HistoryPage>;
-    fn sessions(&self, _device: &str, _source: &str) -> io::Result<Vec<storage::SessionOutput>> {
+    fn sessions(
+        &self,
+        _device: &str,
+        _source: &str,
+        _limit: usize,
+        _cursor: Option<(&str, &str, i64)>,
+    ) -> io::Result<storage::SessionPage> {
         Err(io::Error::other("not available"))
     }
 }
@@ -41,8 +47,14 @@ impl HistoryReader for PostgresReader {
     ) -> io::Result<HistoryPage> {
         storage::history_page_filtered(device, source, limit, cursor, from, to)
     }
-    fn sessions(&self, device: &str, source: &str) -> io::Result<Vec<storage::SessionOutput>> {
-        storage::api_sessions(device, source)
+    fn sessions(
+        &self,
+        device: &str,
+        source: &str,
+        limit: usize,
+        cursor: Option<(&str, &str, i64)>,
+    ) -> io::Result<storage::SessionPage> {
+        storage::session_page(device, source, limit, cursor)
     }
 }
 #[derive(Clone)]
@@ -101,7 +113,8 @@ impl IntoResponse for ApiError {
             StatusCode::BAD_REQUEST => "invalid_request",
             StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
             StatusCode::SERVICE_UNAVAILABLE => "busy",
-            StatusCode::UNPROCESSABLE_ENTITY => "projection_limit",
+            StatusCode::NOT_FOUND => "projection_unbuilt",
+            StatusCode::CONFLICT => "projection_changed",
             _ => "internal_error",
         };
         let mut response = (self.0, Json(ErrorBody { error: code })).into_response();
@@ -227,12 +240,17 @@ fn valid_range(from: Option<&str>, to: Option<&str>) -> bool {
 struct SessionParams {
     device_id: String,
     source: String,
+    limit: Option<usize>,
+    cursor_time: Option<String>,
+    cursor_id: Option<String>,
+    cursor_generation: Option<i64>,
 }
 #[derive(serde::Serialize)]
 struct SessionResponse {
     device_id: String,
     source: String,
-    sessions: Vec<storage::SessionOutput>,
+    #[serde(flatten)]
+    page: storage::SessionPage,
 }
 async fn session_history(
     State(state): State<AppState>,
@@ -241,7 +259,17 @@ async fn session_history(
 ) -> Result<Json<SessionResponse>, ApiError> {
     authenticate(&headers, &state.token)?;
     let Query(p) = query.map_err(|_| ApiError(StatusCode::BAD_REQUEST))?;
-    if !valid_id(&p.device_id) || !matches!(p.source.as_str(), "simulator" | "tuya_local") {
+    let limit = p.limit.unwrap_or(100);
+    let cursor_valid = match (&p.cursor_time, &p.cursor_id, p.cursor_generation) {
+        (None, None, None) => true,
+        (Some(t), Some(i), Some(g)) => g > 0 && storage::validate_cursor(t, i),
+        _ => false,
+    };
+    if !valid_id(&p.device_id)
+        || !matches!(p.source.as_str(), "simulator" | "tuya_local")
+        || !(1..=1000).contains(&limit)
+        || !cursor_valid
+    {
         return Err(ApiError(StatusCode::BAD_REQUEST));
     }
     let permit = state
@@ -252,20 +280,26 @@ async fn session_history(
     let reader = state.reader.clone();
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let sessions = reader.sessions(&p.device_id, &p.source)?;
+        let cursor = p
+            .cursor_time
+            .as_deref()
+            .zip(p.cursor_id.as_deref())
+            .zip(p.cursor_generation)
+            .map(|((t, i), g)| (t, i, g));
+        let page = reader.sessions(&p.device_id, &p.source, limit, cursor)?;
         Ok::<_, io::Error>(SessionResponse {
             device_id: p.device_id,
             source: p.source,
-            sessions,
+            page,
         })
     })
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR))?;
     result.map(Json).map_err(|e| {
-        ApiError(if e.kind() == io::ErrorKind::InvalidData {
-            StatusCode::UNPROCESSABLE_ENTITY
-        } else {
-            StatusCode::INTERNAL_SERVER_ERROR
+        ApiError(match e.kind() {
+            io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+            io::ErrorKind::InvalidData => StatusCode::CONFLICT,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
         })
     })
 }

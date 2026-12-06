@@ -97,3 +97,11 @@ FR-004/006/012/015 advance with half-open UTC telemetry filters, cursor paging w
 The session route returned 404 before implementation. The disposable PostgreSQL HTTP suite then verified authentication, interruption, estimated energy with gap and missing-power flags, null measured energy, filtered cursor continuation, equal-bound rejection across timestamp precisions and the observation cap. Formatting, locked Rust checks, Clippy, 20 Rust tests and the pinned OpenAPI validator passed. No charger or shared services were contacted.
 
 Next add a durable session projection with paginated reads before showing session history in the dashboard. The current bounded replay is intended for short histories. Hardware validation stays paused.
+
+## Durable session projection
+
+FR-005/006/012 advance with a transactional `session refresh` and indexed session pages for each device and source. Refreshes use a consistent observation snapshot and replace the projection atomically. Pages distinguish an unbuilt projection from a built empty result. They report stale summaries after late observations and reject cursors from earlier generations.
+
+Before implementation `session refresh` exited with the CLI usage error. The disposable PostgreSQL suite then verified exact replay, late input, pagination, generation changes, failed refresh preservation and the same page after a database restart. Formatting, locked Rust check and build, Clippy, 20 Rust tests and OpenAPI validation passed. Refresh remains explicit with a 10,000-observation and 1,000-session ceiling per device and source.
+
+Next show stored simulator sessions, including unknown measured energy, interruptions and stale projections, in the dashboard. Automatic refresh and scaling beyond the rebuild limits remain open. Charger access stays parked.

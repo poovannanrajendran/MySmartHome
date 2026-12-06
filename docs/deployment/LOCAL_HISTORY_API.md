@@ -8,7 +8,11 @@ The server listens only on `127.0.0.1`. The default port is 3000. Set `SMARTHOME
 
 Telemetry accepts optional `from` and `to` query parameters. `from` includes its boundary and `to` excludes it. Use UTC `Z` timestamps with seconds and optional six-digit fractional seconds. Keep the same bounds on every cursor request.
 
-`GET /api/v1/charging/sessions?device_id=<uuid>&source=simulator` requires the same bearer token. It reconstructs sessions from the chosen observation history. It includes estimates only for covered intervals with gaps of 900 seconds or less, and reports measured energy and exact end time as null. An offline reading records the first observed interruption time. The route returns `422 projection_limit` above 10,000 observations or 1,000 sessions. Larger histories need durable, paginated session projections.
+`GET /api/v1/charging/sessions?device_id=<uuid>&source=simulator` requires the same bearer token. It reads the latest committed session projection for the device and source. Apply the session projection migration and run `smarthome session refresh <device-uuid> <source>` against an authorised project database before the first read. Before the first successful refresh the route returns `404 projection_unbuilt`.
+
+Each refresh reconstructs sessions from a consistent observation snapshot with a 900-second maximum estimation gap. Measured energy and the exact charging end time are null. An offline reading records the first observed interruption time. The refresh accepts up to 10,000 observations and 1,000 sessions. It fails above either limit and preserves the previous projection. `refreshed_at` reports when the projection was built. `stale` indicates more observations arrived for its scope, including late telemetry.
+
+Session pages default to 100 rows and accept a `limit` up to 1,000. Pass `next_cursor.time`, `next_cursor.id`, and `next_cursor.generation` as `cursor_time`, `cursor_id`, and `cursor_generation`, with the same scope. URL-encode the query values, including any percent signs already present in the cursor ID. Every successful refresh advances the generation. If a refresh occurred between pages, the API returns `409 projection_changed` and the client can restart from the first page.
 
 The committed [OpenAPI document](../api/openapi.yaml) describes the current loopback endpoints, request validation and response types.
 

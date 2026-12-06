@@ -8,7 +8,7 @@ use std::{
 
 use smarthome_cli::{buffer, collector, journal, storage};
 
-const USAGE: &str = "Usage: smarthome serve | smarthome collect <state-directory> | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]";
+const USAGE: &str = "Usage: smarthome serve | smarthome collect <state-directory> | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session refresh <device-uuid> <source> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]";
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
@@ -46,6 +46,9 @@ fn run(args: &[OsString]) -> io::Result<String> {
                 &state.to_string_lossy(),
                 power,
             )
+        }
+        [command, action, device, source] if command == "session" && action == "refresh" => {
+            storage::refresh_sessions(&device.to_string_lossy(), &source.to_string_lossy())
         }
         [command, action, device, source, limit] if command == "session" && action == "list" => {
             session_list(device, source, limit, None)
