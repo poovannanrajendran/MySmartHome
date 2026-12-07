@@ -23,6 +23,15 @@ The headless collector now accepts pre-normalised observations from stdin and au
 
 FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries, bounded ordered refresh and a simulator-only dashboard with derived explanations. Prioritise end-to-end read-only hardware validation next. Recovery beyond 1,000 rebuilt sessions, retention-aware freshness, export and production authentication remain open.
 
+### Multi-device collection and retention
+
+- [ ] **First · FR-001, FR-003–007, FR-015.** After the overnight capture finishes, check coverage and compare readings against the charger display or Smart Life. Stage only verified fields, replay twice into an authorised development database and check the private session view for duplicates, measured and estimated energy, and gaps.
+- [ ] **Before the first plug or sensor · FR-002–005.** Add the device registry and generic metric storage with device, source, metric, timestamp, value, unit, quality and counter epoch where applicable. Keep EV observations and their projection trigger separate. Verify one plug and one sensor retain independent histories through restart and enqueue no EV session work. Unsupported metrics remain unavailable.
+- [ ] **Database housekeeping · FR-004–005, FR-012.** Compare representative history and replay query plans with and without the narrower device/time index. Drop it in an incremental migration if plans and timing hold up. Measure connection overhead with concurrent collectors and dashboard reads. Evaluate a small pool independently of any SQLx migration.
+- [ ] **Outage coverage · FR-004–005.** Benchmark durable enqueue and replay for a 72-hour outage at 11 devices and 30-second polls, about 95,000 observations before headroom. Size both record and byte limits from results. Verify restart, ordered replay, duplicates and visible queue saturation. Report queue depth, oldest pending age and retry failures.
+- [ ] **Polling policy · FR-003–004.** Keep 30-second EV capture during validation and retain full resolution around charging, transitions, faults and resets. Test thinning confirmed idle readings after capture before considering a slower idle polling interval. For other devices, verify per-capability sampling and heartbeats so unchanged values stay distinguishable from offline periods.
+- [ ] **Rollups and retention · FR-005–008, FR-015.** Start with 90 days of normalised plug and sensor readings, up to 12 months of detailed EV readings with idle thinning, and short-lived private diagnostics. Keep hourly rollups for two years and daily totals and session summaries long term. Preserve gaps, source, coverage and measured versus estimated energy. Verify rollups, backups, the counter baseline at the cutoff and handling of older arrivals before enabling automated expiry. Start with batched deletion and reconsider monthly partitions only if measured query or cleanup cost warrants it.
+
 ### Portfolio follow-ups
 
 | Priority | Requirements | Acceptance criteria |

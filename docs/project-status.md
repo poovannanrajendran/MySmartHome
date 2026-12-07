@@ -163,3 +163,7 @@ The dashboard explanation derives from stored simulator fields. An opt-in CLI pr
 FR-005–007 now replay fallback observations in pages of up to 10,000 within one PostgreSQL snapshot. Active-session state and the counter epoch carry across pages. One commit publishes the corrected generation, checkpoint and summaries. Migration `0009` requeues old blocks once. The 1,000-session fallback limit remains, and a failure leaves the previous generation intact. A long replay holds a snapshot until it finishes.
 
 The synthetic counter fixture first failed with `projection limit`. It now rebuilds more than 20,000 observations in three pages, verifies exact measured energy across a reset and late insert, and exercises the requeue migration. A separate multi-page fixture exceeds the session limit and verifies that the old projection and pending work remain intact. Formatting, locked check, Clippy, 23 Rust tests and the disposable PostgreSQL acceptance suite passed.
+
+## Next session handoff
+
+Resume with read-only validation after the scheduled charge concludes. Check capture coverage before reviewing data-point mappings or staging an import. The [backlog](BACKLOG.md#multi-device-collection-and-retention) records the multi-device schema, polling, outage capacity, and retention follow-ups. This checkpoint changes documentation only.
