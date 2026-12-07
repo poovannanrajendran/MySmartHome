@@ -21,7 +21,7 @@
 
 The headless collector now accepts pre-normalised observations from stdin and automatically retries PostgreSQL delivery from the spool. Follow with query bounds, queue health metrics and a verified hardware-profile producer. The tariff domain now passes exact-cost and clock-change tests. Next persist configurable rate versions and apply them to covered session intervals.
 
-FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries, bounded ordered refresh and a simulator-only dashboard with derived explanations. Prioritise end-to-end read-only hardware validation next. Oversized replay, retention-aware freshness, export and production authentication remain open.
+FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries, bounded ordered refresh and a simulator-only dashboard with derived explanations. Prioritise end-to-end read-only hardware validation next. Recovery beyond 1,000 rebuilt sessions, retention-aware freshness, export and production authentication remain open.
 
 ### Portfolio follow-ups
 
@@ -32,5 +32,5 @@ FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session s
 | Later | Phase 1, FR-003–007 | Introduce typed state, source, identity, time and errors at boundaries. Adopt CLI derive parsing and structured tracing with compatible invocation and secret-safe logs. |
 | Later | FR-005, FR-006, FR-012 | Compare bounded pooling with SQLx migration costs. Migrate only with equivalent restart, backfill, ordering and concurrency tests. Expand Rust integration coverage alongside the PostgreSQL and HTTP acceptance harness. |
 | Later | FR-016 | Explain an approved stored session using a local model behind explicit opt-in. Supply only bounded session facts, verify model selections, and preserve deterministic fallback. Keep the model outside device control and ingestion. |
-| Later | FR-005, FR-006, FR-015 | Add atomic recovery for oversized late replays with epoch continuity and observable limits. |
+| Later | FR-005, FR-006, FR-015 | Extend paged fallback beyond 1,000 rebuilt sessions while preserving atomic publication and epoch continuity. |
 | Later | Phase 7 | Add an isolated container demo build if it improves onboarding. Verify repeatable startup and teardown with synthetic data on both target architectures. |

@@ -457,6 +457,70 @@ fn project_from(
     })
 }
 
+// Fallback recovery is atomic: keep only one observation page and at most
+// the configured number of sessions in memory, carrying exact state forward.
+fn replay_atomically(
+    client: &mut impl GenericClient,
+    device: &str,
+    source: &str,
+    after: Option<(&str, &str)>,
+) -> io::Result<ProjectionBatch> {
+    let mut cursor = after.map(|(time, id)| (time.to_owned(), id.to_owned()));
+    let mut current = None;
+    let mut counter = None;
+    let mut sessions = Vec::new();
+    let mut scanned = 0usize;
+    loop {
+        let mut page = project_from(
+            client,
+            device,
+            source,
+            1000 - sessions.len(),
+            900,
+            true,
+            (
+                cursor
+                    .as_ref()
+                    .map(|(time, id)| (time.as_str(), id.as_str())),
+                current,
+                true,
+                counter,
+            ),
+        )?;
+        scanned = scanned
+            .checked_add(page.scanned)
+            .ok_or_else(|| error("observation count overflow"))?;
+        if page.omitted.is_some() && page.current.is_some() {
+            page.sessions.pop();
+        }
+        sessions.extend(page.sessions);
+        if sessions.len() + usize::from(page.omitted.is_some() && page.current.is_some()) > 1000 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "projection limit",
+            ));
+        }
+        if page.omitted.is_none() {
+            return Ok(ProjectionBatch {
+                sessions,
+                scanned,
+                ..page
+            });
+        }
+        // With no session slots left, waiting/offline rows may still be
+        // consumed; the next charging row produces no progress and fails.
+        if page.scanned == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "projection limit",
+            ));
+        }
+        cursor = page.last;
+        current = page.current;
+        counter = Some(page.counter);
+    }
+}
+
 fn decode_id(id: &str) -> Option<String> {
     let bytes = id.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -604,15 +668,19 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
         omitted,
         counter,
         ..
-    } = project_from(
-        &mut tx,
-        device,
-        source,
-        1000,
-        900,
-        true,
-        (after, initial, resume.is_some(), counter_state),
-    )?;
+    } = if resume.is_some() {
+        project_from(
+            &mut tx,
+            device,
+            source,
+            1000,
+            900,
+            true,
+            (after, initial, true, counter_state),
+        )?
+    } else {
+        replay_atomically(&mut tx, device, source, after)?
+    };
     let checkpoint_count = tx.query_opt("SELECT r.observation_count FROM mysmarthome.session_refresh r JOIN mysmarthome.session_checkpoint c USING(device_id,source) WHERE r.device_id=$1::text::uuid AND r.source=$2", &[&device,&source]).map_err(error)?;
     let count: i64 = if let (Some(previous), Some(change)) = (checkpoint_count, dirty.as_ref()) {
         previous

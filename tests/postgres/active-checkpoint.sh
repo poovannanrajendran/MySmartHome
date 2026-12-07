@@ -35,10 +35,9 @@ compare
 compare
 [ "$(sql "SELECT state FROM mysmarthome.session_projection WHERE device_id='$scope'")" = interrupted ]
 [ "$(sql "SELECT state_version = 1 AND active_id IS NULL FROM mysmarthome.session_checkpoint WHERE device_id='$scope'")" = t ]
-# A late input beyond bounded replay must preserve the last good projection.
+# Late recovery publishes the complete corrected projection in one generation.
 generation=$(sql "SELECT generation FROM mysmarthome.session_refresh WHERE device_id='$scope'")
-before=$(sql "SELECT row_to_json(p)::text FROM mysmarthome.session_projection p WHERE device_id='$scope'")
 "$bin" observation ingest "$scope" simulator late 2026-01-01T00:00:00Z charging 50 >/dev/null
-[ "$("$bin" session work-once)" = blocked ]
-[ "$(sql "SELECT generation FROM mysmarthome.session_refresh WHERE device_id='$scope'")" = "$generation" ]
-[ "$(sql "SELECT row_to_json(p)::text FROM mysmarthome.session_projection p WHERE device_id='$scope'")" = "$before" ]
+[ "$("$bin" session work-once)" = processed ]
+[ "$(sql "SELECT generation FROM mysmarthome.session_refresh WHERE device_id='$scope'")" = "$((generation + 1))" ]
+compare

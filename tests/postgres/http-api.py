@@ -135,7 +135,7 @@ try:
     status, body = get(base, paged_path, f"Bearer {token}")
     assert status == 200 and not json.loads(body)["stale"] and json.loads(body)["sessions"][0]["estimated_wh"] == "0.833333"
     before = json.loads(body)
-    subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000097','simulator','extra-' || n,'2026-02-01T00:00:00Z'::timestamptz + n * interval '1 second','waiting',NULL FROM generate_series(1,10001) n"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000097','simulator','extra-' || n,'2026-02-01T00:00:00Z'::timestamptz + n * interval '1 second',CASE WHEN n%2=1 THEN 'charging' ELSE 'offline' END,CASE WHEN n%2=1 THEN 1000 ELSE NULL END FROM generate_series(1,2002) n"], check=True, stdout=subprocess.DEVNULL)
     ingest("late-again", "2025-12-31T23:59:00Z", "charging", "100")
     failed = subprocess.run([cli, "session", "refresh", paged, "simulator"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     assert failed.returncode != 0
@@ -155,7 +155,7 @@ try:
     assert status == 200 and [x["id"] for x in json.loads(body)["observations"]] == ["hist-c"]
     query = urllib.parse.urlencode({"source": "simulator", "from": "2026-06-01T00:00:00Z", "to": "2026-06-01T00:00:00.000000Z"})
     assert get(base, f"/api/v1/devices/{device}/telemetry?{query}", f"Bearer {token}")[0] == 400
-    subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000099','simulator',n::text,'2026-01-01T00:00:00Z'::timestamptz + n * interval '1 second','waiting',NULL FROM generate_series(1,10001) n"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([f"{bins}/psql", "-X", "-w", "-h", socket_dir, "-U", "mysmarthome_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO mysmarthome.observations (device_id,source,observation_id,observed_at,state,power_w) SELECT '00000000-0000-0000-0000-000000000099','simulator',n::text,'2026-01-01T00:00:00Z'::timestamptz + n * interval '1 second',CASE WHEN n%2=1 THEN 'charging' ELSE 'offline' END,CASE WHEN n%2=1 THEN 1000 ELSE NULL END FROM generate_series(1,2002) n"], check=True, stdout=subprocess.DEVNULL)
     status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000099&source=simulator", f"Bearer {token}")
     assert status == 404 and json.loads(body)["error"] == "projection_unbuilt"
     result = subprocess.run([cli, "session", "refresh", "00000000-0000-0000-0000-000000000099", "simulator"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

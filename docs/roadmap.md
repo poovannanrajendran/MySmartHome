@@ -20,7 +20,8 @@ A phase is checked when its listed scope is complete. A checked task inside an o
   - [x] Refresh sessions automatically and replay only the affected observation suffix when a safe offline boundary exists.
   - [x] Resume long active sessions from exact PostgreSQL checkpoints across worker invocations.
   - [x] Catch up oversized ordered appends in bounded batches with restart recovery and visible staleness.
-  - [ ] Add recovery for oversized initial or late replays and retention-aware freshness.
+  - [x] Atomically rebuild initial and late projections beyond 10,000 observations with bounded pages.
+  - [ ] Extend fallback recovery beyond 1,000 rebuilt sessions and add retention-aware freshness.
   - [x] Persist counter epochs and measured session energy with synthetic observations.
   - [ ] Persist tariff versions and calculate costs for covered session intervals.
 - [ ] **Phase 3 — Read-only EV charger validation**
