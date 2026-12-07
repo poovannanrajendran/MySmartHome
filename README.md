@@ -6,7 +6,7 @@ When an EV charger loses power, its app can lose the charging history. MySmartHo
 
 ## Current status
 
-The simulator, PostgreSQL observation store, outage spool, session projection, authenticated loopback history API, and simulator dashboard have been implemented and exercised with synthetic data and disposable databases. A read-only status capture from the replacement EV charger has been obtained. The meanings and units of its data points have not yet been validated against the charger display, so charger mapping and importing those captures into normalised history remain pending. The EV charger remains read-only.
+The simulator, PostgreSQL observation store, outage spool, session projection, authenticated loopback history API, and simulator dashboard have been implemented and exercised with synthetic data and disposable databases. A scheduled real charge was captured read-only, reconciled against the charger display, and replayed twice into an isolated PostgreSQL database. The resulting session was verified in an authenticated local dashboard. The public demo uses synthetic data. Persistent development deployment and power-cycle behavior remain to be verified.
 
 Measured, estimated, missing, and simulated values are identified separately in the data model and UI. The sample below is entirely synthetic; it is not a report of household or charger activity.
 
@@ -26,7 +26,7 @@ flowchart LR
   Import -. validation pending .-> Store
 ```
 
-The Rust package contains the CLI, domain logic, PostgreSQL adapter, worker, and API. The Next.js dashboard calls the API server-side and displays simulator history. See [system architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), [data model](docs/architecture/DATA_MODEL.md), and [security architecture](docs/architecture/SECURITY_ARCHITECTURE.md).
+The Rust package contains the CLI, domain logic, PostgreSQL adapter, worker, and API. The Next.js dashboard calls the API server-side and defaults to simulator history. An opt-in local view displays reviewed real sessions. See [system architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), [data model](docs/architecture/DATA_MODEL.md), and [security architecture](docs/architecture/SECURITY_ARCHITECTURE.md).
 
 ## Quick start: deterministic CLI demo
 

@@ -195,9 +195,13 @@ fn validate(item: &Observation) -> io::Result<()> {
         || item.id.chars().count() > 128
         || item.id.contains('\0')
         || !storage::valid_timestamp(&item.time)
-        || !matches!(item.state.as_str(), "waiting" | "charging" | "offline")
+        || !matches!(
+            item.state.as_str(),
+            "waiting" | "charging" | "offline" | "completed"
+        )
         || item.power.is_some_and(|p| p < 0)
         || (item.state == "offline" && item.power.is_some())
+        || (item.state == "completed" && item.power != Some(0))
         || item.counter.counter_mwh.is_some_and(|v| v < 0)
         || (item.counter.reset_verified && item.counter.counter_mwh.is_none())
     {

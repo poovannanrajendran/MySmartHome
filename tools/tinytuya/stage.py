@@ -18,6 +18,7 @@ from typing import TextIO
 _TIMESTAMP = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z\Z')
 _SAMPLE = re.compile(r'sample-[A-Za-z0-9_-]+\.json\Z')
 _POWER = re.compile(r'[0-9]+\Z')
+_COUNTER = re.compile(r'[0-9]+\Z')
 
 
 def _timestamp(path: Path) -> str:
@@ -39,16 +40,19 @@ def _stage(samples: Path, review: Path, device: str) -> str:
     root = samples.resolve(strict=True)
     if not root.is_dir():
         raise ValueError('invalid sample directory')
-    observations: dict[str, tuple[str, str]] = {}
+    observations: dict[str, tuple[str, ...]] = {}
     with review.open(encoding='utf-8', newline='') as stream:
         reader = csv.DictReader(stream, strict=True)
-        if reader.fieldnames != ['sample', 'state', 'power_w']:
+        legacy_header = ['sample', 'state', 'power_w']
+        counter_header = legacy_header + ['counter_mwh', 'reset_verified']
+        if reader.fieldnames not in (legacy_header, counter_header):
             raise ValueError('invalid review header')
+        has_counter = reader.fieldnames == counter_header
         for row in reader:
             if None in row or any(value is None for value in row.values()):
                 raise ValueError('invalid review row')
             name, state, power = row['sample'], row['state'], row['power_w']
-            if not _SAMPLE.fullmatch(name) or state not in ('waiting', 'charging', 'offline'):
+            if not _SAMPLE.fullmatch(name) or state not in ('waiting', 'charging', 'offline', 'completed'):
                 raise ValueError('invalid review row')
             if power:
                 if not _POWER.fullmatch(power) or int(power) > 2_147_483_647 or state == 'offline':
@@ -56,20 +60,36 @@ def _stage(samples: Path, review: Path, device: str) -> str:
                 power = str(int(power))
             else:
                 power = 'missing'
+            if state == 'completed' and power != '0':
+                raise ValueError('completed requires zero power')
+            counter_fields: tuple[str, ...] = ()
+            if has_counter:
+                counter, reset = row['counter_mwh'], row['reset_verified']
+                if reset not in ('true', 'false'):
+                    raise ValueError('invalid reset verification')
+                if counter:
+                    if not _COUNTER.fullmatch(counter) or int(counter) > 9_223_372_036_854_775_807:
+                        raise ValueError('invalid counter')
+                    counter = str(int(counter))
+                else:
+                    counter = 'missing'
+                if reset == 'true' and counter == 'missing':
+                    raise ValueError('verified reset requires a counter')
+                counter_fields = (counter, reset)
             path = (root / name).resolve(strict=True)
             if path.parent != root or not path.is_file():
                 raise ValueError('sample path escapes directory')
             timestamp = _timestamp(path)
-            value = (state, power)
+            value = (state, power) + counter_fields
             if timestamp in observations and observations[timestamp] != value:
                 raise ValueError('conflicting timestamp')
             observations[timestamp] = value
     if not observations:
         raise ValueError('no reviewed observations')
     lines = []
-    for timestamp, (state, power) in sorted(observations.items()):
+    for timestamp, value in sorted(observations.items()):
         digest = hashlib.sha256(f'{device}\0tuya_local\0{timestamp}'.encode()).hexdigest()
-        lines.append('\t'.join((device, 'tuya_local', 'reviewed-' + digest, timestamp, state, power)))
+        lines.append('\t'.join((device, 'tuya_local', 'reviewed-' + digest, timestamp) + value))
     return '\n'.join(lines) + '\n'
 
 

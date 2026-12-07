@@ -94,6 +94,13 @@ try:
     assert status == 200 and not payload["stale"] and len(payload["sessions"]) == 1
     assert payload["sessions"][0]["measured_wh"] is None
     assert payload["sessions"][0]["measured_coverage"] == "unknown"
+    completion_path = "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000920&source=simulator"
+    status, body = get(base, completion_path, f"Bearer {token}")
+    completed = json.loads(body)["sessions"][0]
+    assert status == 200 and completed["state"] == "completed"
+    assert completed["completion_observed_at"] == "2026-01-01T00:02:00.000000Z"
+    assert completed["end"] is None and completed["offline_observed_at"] is None
+    assert completed["estimated_wh"] == "60.000000" and completed["measured_wh"] == "120.000000"
     counter_path = "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000910&source=simulator"
     status, body = get(base, counter_path, f"Bearer {token}")
     counter_sessions = json.loads(body)["sessions"]

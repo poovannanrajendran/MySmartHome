@@ -25,6 +25,8 @@ INSERT INTO mysmarthome.session_checkpoint(device_id,source,last_at,last_id)
 VALUES ('00000000-0000-0000-0000-000000000002','simulator','2026-01-01Z','sample');
 SQL
 "$bins/psql" -X -q -v ON_ERROR_STOP=1 -f migrations/0008_counter_projection.sql
+"$bins/psql" -X -q -v ON_ERROR_STOP=1 -f migrations/0009_retry_late_replay.sql
+"$bins/psql" -X -q -v ON_ERROR_STOP=1 -f migrations/0010_completion.sql
 test "$("$bins/psql" -X -At -c "SELECT counter_checkpoint IS NULL FROM mysmarthome.session_checkpoint WHERE device_id='00000000-0000-0000-0000-000000000002'")" = t
 "$cli" observation ingest 00000000-0000-0000-0000-000000000001 simulator 11000 2026-01-01T03:03:20Z charging 1000 100 false
 "$cli" session refresh 00000000-0000-0000-0000-000000000001 simulator

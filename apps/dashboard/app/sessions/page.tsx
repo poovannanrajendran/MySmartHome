@@ -1,5 +1,6 @@
 import {
   sessionUrl,
+  dashboardConfig,
   validateSessionPage,
   explainSession,
   type SessionCursor,
@@ -7,7 +8,6 @@ import {
 } from "../../lib/contract.mjs";
 
 export const dynamic = "force-dynamic";
-const demo = "00000000-0000-0000-0000-000000000091";
 type Search = Promise<{
   cursor_time?: string | string[];
   cursor_id?: string | string[];
@@ -48,13 +48,13 @@ export default async function Sessions({
   let error = "unavailable";
   try {
     if (hasCursor && !valid) throw new Error();
-    const token = process.env.SMARTHOME_API_TOKEN;
-    if (!token || !/^[a-f\d]{64}$/i.test(token)) throw new Error();
-    const device = process.env.SMARTHOME_DEMO_DEVICE_ID || demo;
+    const config = dashboardConfig();
+    const device = config.deviceId;
+    if (!config.token) throw new Error();
     const response = await fetch(
-      sessionUrl(device, cursor, process.env.SMARTHOME_API_PORT),
+      sessionUrl(device, cursor, process.env.SMARTHOME_API_PORT, config.source),
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${config.token}` },
         cache: "no-store",
         signal: AbortSignal.timeout(4000),
         redirect: "error",
@@ -66,7 +66,7 @@ export default async function Sessions({
         error = "unbuilt";
       if (response.status === 409 && body?.error === "projection_changed")
         error = "changed";
-    } else page = validateSessionPage(await response.json(), device);
+    } else page = validateSessionPage(await response.json(), device, config.source);
   } catch {
     /* Keep configuration and API details private. */
   }
@@ -79,7 +79,7 @@ export default async function Sessions({
         <a className="brand" href="/">
           <span className="brandmark">⌂</span> MySmartHome{" "}
           <span className="branddivider">/</span>{" "}
-          <span className="brandlight">Simulator</span>
+          <span className="brandlight">{dashboardConfig().source === "simulator" ? "Simulator" : "Live · private"}</span>
         </a>
       </header>
       <main className="shell">
@@ -87,7 +87,7 @@ export default async function Sessions({
           <div>
             <h1>Charging sessions</h1>
             <p className="lead">
-              Stored simulated session summaries.{" "}
+              {dashboardConfig().source === "simulator" ? "Stored simulated session summaries." : "Stored read-only live session summaries from your private local API."}{" "}
               <a className="viewlink" href="/">
                 View observations →
               </a>
@@ -96,8 +96,8 @@ export default async function Sessions({
           <div className="badge">
             <span>◈</span>
             <div>
-              <strong>SIMULATION MODE</strong>
-              <small>Read-only environment</small>
+              <strong>{dashboardConfig().source === "simulator" ? "SIMULATION MODE" : "LIVE · READ ONLY"}</strong>
+              <small>Loopback API connection</small>
             </div>
           </div>
         </div>
@@ -165,6 +165,7 @@ export default async function Sessions({
                         <th>ESTIMATED ENERGY</th>
                         <th>MEASURED ENERGY</th>
                         <th>EXACT END</th>
+                        <th>COMPLETION OBSERVED</th>
                         <th>COVERAGE</th>
                         <th>EXPLANATION</th>
                       </tr>
@@ -193,6 +194,7 @@ export default async function Sessions({
                               : `${s.measured_wh} Wh (${s.measured_coverage})`}
                           </td>
                           <td>Unknown</td>
+                          <td>{s.completion_observed_at ? `${displayTime(s.completion_observed_at)} UTC` : "Unknown"}</td>
                           <td>
                             {s.completeness}
                             {s.missing_power ? "; missing power" : ""}
@@ -201,7 +203,7 @@ export default async function Sessions({
                           <td>
                             <details>
                               <summary>View derived explanation</summary>
-                              <p>Derived from this stored simulated summary:</p>
+                              <p>Derived from this stored {dashboardConfig().source === "simulator" ? "simulated" : "live"} summary:</p>
                               <ul>
                                 {explainSession(s).map((line) => <li key={line}>{line}</li>)}
                               </ul>

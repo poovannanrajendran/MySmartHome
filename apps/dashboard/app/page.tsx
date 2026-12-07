@@ -1,34 +1,35 @@
 import {
   historyUrl,
+  dashboardConfig,
   validatePage,
   type Cursor,
   type Page,
 } from "../lib/contract.mjs";
 
 export const dynamic = "force-dynamic";
-const demo = "00000000-0000-0000-0000-000000000091";
 type Search = Promise<{
   cursor_time?: string | string[];
   cursor_id?: string | string[];
 }>;
 async function getPage(cursor: Cursor | null): Promise<Page> {
-  const token = process.env.SMARTHOME_API_TOKEN;
-  if (!token || !/^[a-f\d]{64}$/i.test(token)) throw new Error("Missing token");
+  const config = dashboardConfig();
+  if (!config.token) throw new Error("Missing API token");
   const response = await fetch(
     historyUrl(
-      process.env.SMARTHOME_DEMO_DEVICE_ID || demo,
+      config.deviceId,
       cursor,
       process.env.SMARTHOME_API_PORT,
+      config.source,
     ),
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${config.token}` },
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
       redirect: "error",
     },
   );
   if (!response.ok) throw new Error("API unavailable");
-  return validatePage(await response.json());
+  return validatePage(await response.json(), config.source);
 }
 function displayTime(value: string) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -76,7 +77,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
         <a className="brand" href="/">
           <span className="brandmark">⌂</span> MySmartHome{" "}
           <span className="branddivider">/</span>{" "}
-          <span className="brandlight">Simulator</span>
+          <span className="brandlight">{dashboardConfig().source === "simulator" ? "Simulator" : "Live · private"}</span>
         </a>
       </header>
       <main className="shell">
@@ -84,7 +85,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
           <div>
             <h1>Charging history</h1>
             <p className="lead">
-              Simulated EV charger readings.{" "}
+              {dashboardConfig().source === "simulator" ? "Simulated EV charger readings." : "Read-only live charger readings from your private local API."}{" "}
               <a className="viewlink" href="/sessions">
                 View sessions →
               </a>
@@ -93,8 +94,8 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
           <div className="badge">
             <span>◈</span>
             <div>
-              <strong>SIMULATION MODE</strong>
-              <small>Read-only environment</small>
+              <strong>{dashboardConfig().source === "simulator" ? "SIMULATION MODE" : "LIVE · READ ONLY"}</strong>
+              <small>Loopback API connection</small>
             </div>
           </div>
         </div>
@@ -153,7 +154,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
                 <div>
                   <h2>Observations over time</h2>
                   <p>
-                    Each mark represents one simulated observation, in
+                    Each mark represents one {dashboardConfig().source === "simulator" ? "simulated" : "stored"} observation, in
                     chronological order.
                   </p>
                 </div>

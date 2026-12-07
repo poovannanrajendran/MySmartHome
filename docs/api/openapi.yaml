@@ -170,7 +170,7 @@ components:
       properties:
         id: {type: string}
         observed_at: {$ref: '#/components/schemas/UtcTime'}
-        state: {type: string, enum: [waiting, charging, offline]}
+        state: {type: string, enum: [waiting, charging, offline, completed]}
         power_w:
           type: [integer, 'null']
           minimum: 0
@@ -220,11 +220,11 @@ components:
         generation: {type: integer, format: int64, minimum: 1}
     ChargingSession:
       type: object
-      required: [id, start, state, estimated_wh, measured_wh, measured_coverage, covered_seconds, completeness, missing_power, gap_exceeded, offline_observed_at, end]
+      required: [id, start, state, estimated_wh, measured_wh, measured_coverage, covered_seconds, completeness, missing_power, gap_exceeded, offline_observed_at, completion_observed_at, end]
       properties:
         id: {type: string, description: ID of the first charging observation.}
         start: {$ref: '#/components/schemas/UtcTime'}
-        state: {type: string, enum: [charging, waiting, interrupted]}
+        state: {type: string, enum: [charging, waiting, interrupted, completed]}
         estimated_wh:
           type: [string, 'null']
           pattern: '^\d+\.\d{6}$'
@@ -248,6 +248,11 @@ components:
         missing_power: {type: boolean}
         gap_exceeded: {type: boolean}
         offline_observed_at:
+          oneOf:
+            - $ref: '#/components/schemas/UtcTime'
+            - type: 'null'
+        completion_observed_at:
+          description: First observed normal completion. The exact stop is unknown.
           oneOf:
             - $ref: '#/components/schemas/UtcTime'
             - type: 'null'

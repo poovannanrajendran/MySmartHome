@@ -23,7 +23,7 @@ Supply the key at the hidden terminal prompt, or pass `--keychain-service <servi
 
 ## Backfill archived captures
 
-Keep the originals in an ignored, owner-only directory. After validating the device profile, prepare a private CSV with the header `sample,state,power_w`. Use the captured filename and reviewed state (`waiting`, `charging`, or `offline`). Supply integer watts or leave power blank when unavailable. Exclude unverified states and capture failures. Keep those gaps visible in analysis. Use the internal registry UUID for the replacement charger.
+Keep the originals in an ignored, owner-only directory. After validating the device profile, prepare a private CSV with the header `sample,state,power_w`. Use the captured filename and reviewed state (`waiting`, `charging`, `completed`, or `offline`). Supply integer watts or leave power blank when unavailable. Use `completed` with zero watts only when the capture confirms a normal stop. Keep charger reachability separate from charging state. Exclude unverified states and capture failures. Keep those gaps visible in analysis. Use the internal registry UUID for the replacement charger.
 
 ```sh
 umask 077
@@ -36,7 +36,7 @@ device_uuid='replace-with-internal-device-uuid'
   > "$run_dir/staged.tsv"
 ```
 
-Staging reads timestamps from the originals, validates the whole batch and writes collector TSV. A timestamp has a stable observation identity within the device and source. An exact replay is safe. A changed value for an existing identity is a conflict that requires review. The stage carries observed state and power only. Counter energy and other raw data points remain in the private archive.
+Staging reads timestamps from the originals, validates the whole batch and writes collector TSV. A timestamp has a stable observation identity within the device and source. An exact replay is safe. A changed value for an existing identity is a conflict that requires review. To include a reviewed counter, append both `counter_mwh` and `reset_verified` to the header. Use exact nonnegative milliwatt-hours or a blank field, and `false` unless independent evidence confirms a reset. Use `true` only with a known counter. The three-column format remains valid. Keep all raw data points and real import artifacts private.
 
 After the dedicated PostgreSQL database is approved and migrated, use its private connection settings and an owner-only spool directory dedicated to that database. Keep each import below the 1,000-item spool ceiling and start with an empty spool:
 
@@ -49,3 +49,9 @@ smarthome session refresh "$device_uuid" tuya_local
 ```
 
 Check that replay succeeded and the spool is empty before reporting the import complete. Compare source-scoped database readings with the review file and record any gaps. If replay fails, keep the spool and review the error before retrying. The session worker can also process the queued projection.
+
+## Review the private dashboard
+
+Start the Rust API against the approved local database using the loopback API guide. Configure the Next.js server with `SMARTHOME_API_SOURCE=tuya_local`, `SMARTHOME_DEVICE_ID` set to the internal UUID, and the same `SMARTHOME_API_TOKEN` and `SMARTHOME_API_PORT` as the API. Set distinct private `SMARTHOME_DASHBOARD_USER` and `SMARTHOME_DASHBOARD_PASSWORD` values for the browser prompt. Pass the token and password through a local secret source. Use the dashboard package's loopback-bound start script and open `http://127.0.0.1:3001/sessions`. Keep this HTTP view local.
+
+Verify that an unauthenticated request is rejected. Check completion observed separately from exact end, the measured and estimated totals, and coverage. Keep real screenshots, reviewed staging files and backups in the ignored private directory. A schema-level PostgreSQL backup can be restored into an empty isolated database for verification. Use the duplicate-safe staged replay to add the capture to an existing project database.

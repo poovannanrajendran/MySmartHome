@@ -29,6 +29,8 @@ if [ -n "$cli" ]; then
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0007_counter_observations.sql"
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0008_counter_projection.sql"
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0009_retry_late_replay.sql"
+  env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0010_completion.sql"
+  env -i PATH="$PATH" sh "$(dirname "$0")/completion.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/automatic-projection.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/active-checkpoint.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/bounded-drain.sh" "$cli" "$root"

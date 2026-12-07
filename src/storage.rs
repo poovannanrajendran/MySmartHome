@@ -623,6 +623,7 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
                 missing_power: row.try_get(10).map_err(error)?,
                 gap_exceeded: row.try_get(11).map_err(error)?,
                 offline: None,
+                completion: None,
                 measured_mwh: row
                     .try_get::<_, String>(13)
                     .map_err(error)?
@@ -705,7 +706,7 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
     }
     for session in sessions {
         let s = session.output();
-        tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at,measured_wh,measured_coverage) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz,$12::text::numeric,$13)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at,&s.measured_wh,&s.measured_coverage]).map_err(error)?;
+        tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at,measured_wh,measured_coverage,completion_at) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz,$12::text::numeric,$13,$14::text::timestamptz)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at,&s.measured_wh,&s.measured_coverage,&s.completion_observed_at]).map_err(error)?;
     }
     if let Some((time, id)) = last {
         tx.execute("INSERT INTO mysmarthome.session_checkpoint(device_id,source,last_at,last_id) VALUES ($1::text::uuid,$2,$3::text::timestamptz,$4) ON CONFLICT(device_id,source) DO UPDATE SET last_at=EXCLUDED.last_at,last_id=EXCLUDED.last_id", &[&device,&source,&time,&id]).map_err(error)?;
@@ -830,7 +831,7 @@ pub fn session_page(
     let time = cursor.map(|c| c.0);
     let id = cursor.and_then(|c| decode_id(c.1));
     let size = (limit + 1) as i64;
-    let rows=tx.query("SELECT id,to_char(start_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),state,estimated_wh::text,covered_seconds::text,completeness,missing_power,gap_exceeded,measured_wh::text,measured_coverage,to_char(offline_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2 AND ($3::text IS NULL OR (start_at,id COLLATE \"C\") > ($3::text::timestamptz,$4::text COLLATE \"C\")) ORDER BY start_at,id COLLATE \"C\" LIMIT $5", &[&device,&source,&time,&id,&size]).map_err(error)?;
+    let rows=tx.query("SELECT id,to_char(start_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),state,estimated_wh::text,covered_seconds::text,completeness,missing_power,gap_exceeded,measured_wh::text,measured_coverage,to_char(offline_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),to_char(completion_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2 AND ($3::text IS NULL OR (start_at,id COLLATE \"C\") > ($3::text::timestamptz,$4::text COLLATE \"C\")) ORDER BY start_at,id COLLATE \"C\" LIMIT $5", &[&device,&source,&time,&id,&size]).map_err(error)?;
     let more = rows.len() > limit;
     let sessions: Vec<_> = rows
         .iter()
@@ -849,6 +850,7 @@ pub fn session_page(
             missing_power: r.get(6),
             gap_exceeded: r.get(7),
             offline_observed_at: r.get(10),
+            completion_observed_at: r.get(11),
             end: None,
         })
         .collect();

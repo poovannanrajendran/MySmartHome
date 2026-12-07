@@ -167,3 +167,11 @@ The synthetic counter fixture first failed with `projection limit`. It now rebui
 ## Next session handoff
 
 Resume with read-only validation after the scheduled charge concludes. Check capture coverage before reviewing data-point mappings or staging an import. The [backlog](BACKLOG.md#multi-device-collection-and-retention) records the multi-device schema, polling, outage capacity, and retention follow-ups. This checkpoint changes documentation only.
+
+## Read-only charge reconciliation and private import
+
+Reviewed a full scheduled charge against the charger and app displays. The collector recorded the transition to zero power while the device remained reachable. The new completion state records the first observed normal stop, with exact end unknown. Counter energy and the sampled-power estimate remain separate. The reviewed staging format carries counter readings and explicit reset evidence while accepting existing review files.
+
+The complete private archive was imported twice into isolated PostgreSQL, preserving one measured session and a single copy of each reading. A private PostgreSQL backup restored successfully. Chromium verified that the opt-in loopback dashboard rejected an unauthenticated request, rendered completion and both energy values after authentication, and kept the API token and password out of HTML. The public demo uses synthetic data.
+
+Synthetic verification covered normal completion, HTTP response fields, legacy migrations and spool validation. The shared MacBook service did not expose an authorised project Unix socket during this check. The private reviewed input and restored backup are ready for the persistent development import once that connection is available. Charger power-cycle behavior remains open.

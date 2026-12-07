@@ -27,8 +27,10 @@ A phase is checked when its listed scope is complete. A checked task inside an o
 - [ ] **Phase 3 — Read-only EV charger validation**
   - [x] Verify the replacement device identity and cloud Read permission. Store the authorised key privately and obtain one read-only LAN status sample.
   - [x] Build and test the offline single-target capture tool.
-  - [ ] Compare repeatable standby and charging samples against the display. Verify data-point types, units and scales.
-  - [ ] Replay one verified charging session into an authorised development database and verify dashboard coverage.
+  - [x] Reconcile one scheduled standby, charging and normal-completion capture against the displays.
+  - [ ] Validate broad data-point mappings, faults, and power-cycle reset behavior.
+  - [x] Replay one verified charge twice in isolated PostgreSQL, restore its private backup and verify the authenticated live-source view.
+  - [ ] Restore or replay the reviewed archive into the authorised persistent development database.
   - [ ] Enable the Rust read-only adapter, collect history, and verify live reconnect and power-cycle recovery.
   - [ ] Export charging and telemetry history with documented units and privacy boundaries.
 - [ ] **Phase 4 — API and dashboard**

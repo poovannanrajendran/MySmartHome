@@ -117,6 +117,30 @@ impl ProjectionStep<'_> {
                     session.state = "waiting";
                 }
             }
+            "completed" => {
+                if let Some(mut session) = self.current.take() {
+                    if session.measured_previous {
+                        if let Some(delta) = counter_update.consumption_mwh {
+                            session.measured_mwh = session
+                                .measured_mwh
+                                .checked_add(u128::from(delta))
+                                .ok_or_else(|| error("measured energy overflow"))?;
+                            session.measured_seen = true;
+                        } else {
+                            session.measured_partial = true;
+                        }
+                    } else if session.previous.is_some() {
+                        session.measured_partial = true;
+                    }
+                    // Completion bounds the stop, but does not establish when power stopped.
+                    if session.previous.is_some() {
+                        session.partial = true;
+                    }
+                    session.state = "completed";
+                    session.completion = Some(time);
+                    self.result.push(session);
+                }
+            }
             "offline" => {
                 if let Some(mut session) = self.current.take() {
                     session.state = "interrupted";
@@ -144,6 +168,7 @@ pub struct SessionOutput {
     pub(crate) missing_power: bool,
     pub(crate) gap_exceeded: bool,
     pub(crate) offline_observed_at: Option<String>,
+    pub(crate) completion_observed_at: Option<String>,
     pub(crate) end: Option<String>,
 }
 
@@ -159,6 +184,7 @@ pub(crate) struct ProjectedSession {
     pub(crate) missing_power: bool,
     pub(crate) gap_exceeded: bool,
     pub(crate) offline: Option<String>,
+    pub(crate) completion: Option<String>,
     pub(crate) measured_mwh: u128,
     pub(crate) measured_seen: bool,
     pub(crate) measured_partial: bool,
@@ -177,6 +203,7 @@ impl ProjectedSession {
             missing_power: false,
             gap_exceeded: false,
             offline: None,
+            completion: None,
             measured_mwh: 0,
             measured_seen: false,
             measured_partial: false,
@@ -215,13 +242,14 @@ impl ProjectedSession {
             missing_power: self.missing_power,
             gap_exceeded: self.gap_exceeded,
             offline_observed_at: self.offline.clone(),
+            completion_observed_at: self.completion.clone(),
             end: None,
         }
     }
     pub(crate) fn render(&self) -> String {
         let result = self.output();
         format!(
-            "{}|{}|{}|estimated_wh={}|measured_wh={}|covered_seconds={}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown{}\n",
+            "{}|{}|{}|estimated_wh={}|measured_wh={}|covered_seconds={}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown{}{}\n",
             encode_id(&result.id),
             result.start,
             result.state,
@@ -232,6 +260,11 @@ impl ProjectedSession {
             result.missing_power,
             result.gap_exceeded,
             result.offline_observed_at.as_deref().unwrap_or("unknown"),
+            result
+                .completion_observed_at
+                .as_ref()
+                .map(|t| format!("|completion_observed_at={t}"))
+                .unwrap_or_default(),
             if result.measured_wh.is_some() {
                 format!("|measured_coverage={}", result.measured_coverage)
             } else {
@@ -258,6 +291,47 @@ pub(crate) fn encode_id(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_closes_session_with_counter_and_observed_bound() {
+        let mut counter = PreciseEnergyCounter::new(900_000_000);
+        let mut current = None;
+        let mut result = Vec::new();
+        let mut truncated = false;
+        let mut projection = ProjectionStep {
+            counter: &mut counter,
+            current: &mut current,
+            result: &mut result,
+            truncated: &mut truncated,
+            max_gap_s: 900,
+            limit: 1000,
+            bounded: true,
+        };
+        for (id, micros, state, power, counter_mwh) in [
+            ("a", 0, "charging", Some(3600), Some(1000)),
+            ("b", 60_000_000, "charging", Some(3600), Some(61000)),
+            ("c", 120_000_000, "completed", Some(0), Some(121000)),
+        ] {
+            projection
+                .apply(Observation {
+                    id: id.into(),
+                    time: id.into(),
+                    micros,
+                    state,
+                    power,
+                    counter_mwh,
+                    reset: false,
+                })
+                .unwrap();
+        }
+        assert!(current.is_none());
+        let output = result[0].output();
+        assert_eq!(output.state, "completed");
+        assert_eq!(output.estimated_wh.as_deref(), Some("60.000000"));
+        assert_eq!(output.measured_wh.as_deref(), Some("120.000000"));
+        assert_eq!(output.completion_observed_at.as_deref(), Some("c"));
+        assert_eq!(output.end, None);
+    }
 
     #[test]
     fn charging_waiting_and_offline_preserve_session_semantics() {

@@ -22,10 +22,10 @@ class StageTests(unittest.TestCase):
     def sample(self, name, timestamp):
         (self.samples / name).write_text(json.dumps({'timestamp_utc': timestamp, 'dps': {'1': True}}))
 
-    def run_stage(self, rows, device=DEVICE):
+    def run_stage(self, rows, device=DEVICE, counters=False):
         with self.review.open('w', newline='') as stream:
             writer = csv.writer(stream)
-            writer.writerow(['sample', 'state', 'power_w'])
+            writer.writerow(['sample', 'state', 'power_w'] + (['counter_mwh', 'reset_verified'] if counters else []))
             writer.writerows(rows)
         out, err = io.StringIO(), io.StringIO()
         result = stage.run(['--samples-dir', str(self.samples), '--reviewed-csv', str(self.review), '--device-id', device], stdout=out, stderr=err)
@@ -49,6 +49,48 @@ class StageTests(unittest.TestCase):
         self.sample('sample-a.json', '2026-01-01T00:00:01Z')
         self.sample('sample-b.json', '2026-01-01T00:00:01.000Z')
         code, output, _ = self.run_stage([('sample-a.json', 'charging', '1'), ('sample-b.json', 'charging', '2')])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(output, '')
+
+    def test_optional_counter_columns_emit_eight_fields_and_deduplicate_exactly(self):
+        self.sample('sample-a.json', '2026-01-01T00:00:01Z')
+        self.sample('sample-b.json', '2026-01-01T00:00:01.000Z')
+        rows = [('sample-a.json', 'completed', '0', '', 'false'), ('sample-b.json', 'completed', '0', '', 'false')]
+        code, output, _ = self.run_stage(rows, counters=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(output.splitlines()), 1)
+        fields = output.splitlines()[0].split('\t')
+        self.assertEqual(len(fields), 8)
+        self.assertEqual(fields[4:], ['completed', '0', 'missing', 'false'])
+
+    def test_optional_counter_accepts_known_counter_and_verified_reset(self):
+        self.sample('sample-a.json', '2026-01-01T00:00:01Z')
+        code, output, _ = self.run_stage([('sample-a.json', 'charging', '1', '12000', 'true')], counters=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(output.splitlines()[0].split('\t')[6:], ['12000', 'true'])
+
+    def test_completed_requires_zero_power_and_counter_fields_are_validated(self):
+        self.sample('sample-a.json', '2026-01-01T00:00:01Z')
+        for row in [
+            ('sample-a.json', 'completed', '1', '', 'false'),
+            ('sample-a.json', 'completed', '', '', 'false'),
+            ('sample-a.json', 'waiting', '', '-1', 'false'),
+            ('sample-a.json', 'waiting', '', '9223372036854775808', 'false'),
+            ('sample-a.json', 'waiting', '', '', 'true'),
+            ('sample-a.json', 'waiting', '', '', 'yes'),
+        ]:
+            with self.subTest(row=row):
+                code, output, _ = self.run_stage([row], counters=True)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(output, '')
+
+    def test_counter_conflict_at_duplicate_timestamp_is_rejected(self):
+        self.sample('sample-a.json', '2026-01-01T00:00:01Z')
+        self.sample('sample-b.json', '2026-01-01T00:00:01.000Z')
+        code, output, _ = self.run_stage([
+            ('sample-a.json', 'charging', '1', '10', 'false'),
+            ('sample-b.json', 'charging', '1', '11', 'false'),
+        ], counters=True)
         self.assertNotEqual(code, 0)
         self.assertEqual(output, '')
 

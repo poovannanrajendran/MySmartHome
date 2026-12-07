@@ -128,3 +128,58 @@ test("session explanation states only stored coverage and interruption evidence"
   assert.ok(explainSession({ ...session, measured_wh: "5.000000", measured_coverage: "partial", offline_observed_at: null }).includes("Measured energy coverage is partial."));
   assert.ok(explainSession({ ...session, offline_observed_at: null }).includes("The session is interrupted. The exact end time is unknown."));
 });
+
+test("live source requires explicit private server configuration and keeps API on loopback", async () => {
+  const { dashboardConfig, sessionUrl } = await import("../lib/contract.mjs");
+  assert.equal(dashboardConfig({}).source, "simulator");
+  assert.throws(() => dashboardConfig({ SMARTHOME_API_SOURCE: "tuya_local" }));
+  const env = {
+    SMARTHOME_API_SOURCE: "tuya_local",
+    SMARTHOME_DEVICE_ID: "00000000-0000-0000-0000-000000000091",
+    SMARTHOME_API_TOKEN: "a".repeat(64),
+    SMARTHOME_DASHBOARD_USER: "private-user",
+    SMARTHOME_DASHBOARD_PASSWORD: "private-password",
+  };
+  const config = dashboardConfig(env);
+  assert.equal(config.source, "tuya_local");
+  assert.equal(config.deviceId, env.SMARTHOME_DEVICE_ID);
+  const url = new URL(sessionUrl(config.deviceId, null, "3000", config.source));
+  assert.equal(url.origin, "http://127.0.0.1:3000");
+  assert.equal(url.searchParams.get("source"), "tuya_local");
+  assert.equal(config.token, env.SMARTHOME_API_TOKEN);
+  assert.throws(() => dashboardConfig({ ...env, SMARTHOME_API_SOURCE: "https" }));
+  assert.throws(() => dashboardConfig({ ...env, SMARTHOME_DASHBOARD_PASSWORD: "" }));
+  assert.throws(() => dashboardConfig({ ...env, SMARTHOME_DEVICE_ID: "not-a-uuid" }));
+});
+
+test("live session completion observation is optional and never claims exact end", async () => {
+  const { validateSessionPage } = await import("../lib/contract.mjs");
+  const device = "00000000-0000-0000-0000-000000000091";
+  const time = "2026-01-01T00:00:00Z";
+  const session = {
+    id: "x", start: time, state: "completed", estimated_wh: null,
+    measured_wh: null, measured_coverage: "unknown", covered_seconds: "0.000000",
+    completeness: "partial", missing_power: false, gap_exceeded: false,
+    offline_observed_at: null, end: null, completion_observed_at: null,
+  };
+  const page = { device_id: device, source: "tuya_local", refreshed_at: time,
+    stale: false, sessions: [session], next_cursor: null };
+  assert.equal(validateSessionPage(page, device, "tuya_local").sessions[0].completion_observed_at, null);
+  const observed = { ...session, completion_observed_at: time };
+  assert.equal(validateSessionPage({ ...page, sessions: [observed] }, device, "tuya_local").sessions[0].completion_observed_at, time);
+  assert.throws(() => validateSessionPage({ ...page, sessions: [{ ...observed, completion_observed_at: "bad" }] }, device, "tuya_local"));
+});
+
+test("live dashboard requires loopback host and HTTP Basic credentials", async () => {
+  const { isLoopbackHost, allowsPrivateDashboard } = await import("../lib/private-access.mjs");
+  assert.equal(isLoopbackHost("127.0.0.1"), true);
+  assert.equal(isLoopbackHost("localhost"), true);
+  assert.equal(isLoopbackHost("192.168.1.20"), false);
+  assert.equal(isLoopbackHost("example.invalid"), false);
+  const header = `Basic ${Buffer.from("private-user:private-password").toString("base64")}`;
+  assert.equal(allowsPrivateDashboard(header, "private-user", "private-password"), true);
+  assert.equal(allowsPrivateDashboard(header, "private-user", "wrong"), false);
+  assert.equal(allowsPrivateDashboard("Bearer private-password", "private-user", "private-password"), false);
+  assert.equal(allowsPrivateDashboard("Basic !!!", "private-user", "private-password"), false);
+  assert.equal(allowsPrivateDashboard(header, "", ""), false);
+});

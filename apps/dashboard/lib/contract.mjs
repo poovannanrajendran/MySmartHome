@@ -1,5 +1,5 @@
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function historyUrl(device, cursor, port = "3000") {
+export function historyUrl(device, cursor, port = "3000", source = "simulator") {
   if (!uuid.test(device)) throw new Error("Invalid demo configuration");
   if (!/^[0-9]+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
     throw new Error("Invalid API port");
@@ -7,7 +7,8 @@ export function historyUrl(device, cursor, port = "3000") {
     `/api/v1/devices/${device}/telemetry`,
     `http://127.0.0.1:${Number(port)}`,
   );
-  url.searchParams.set("source", "simulator");
+  if (!["simulator", "tuya_local"].includes(source)) throw new Error("Invalid source");
+  url.searchParams.set("source", source);
   url.searchParams.set("limit", "20");
   if (cursor) {
     url.searchParams.set("cursor_time", cursor.time);
@@ -15,10 +16,10 @@ export function historyUrl(device, cursor, port = "3000") {
   }
   return url.toString();
 }
-export function validatePage(page) {
+export function validatePage(page, source = "simulator") {
   if (
     !page ||
-    page.source !== "simulator" ||
+    page.source !== source ||
     !Array.isArray(page.observations) ||
     page.observations.length > 20
   )
@@ -48,8 +49,8 @@ export function validatePage(page) {
   return page;
 }
 
-export function sessionUrl(device, cursor, port = "3000") {
-  const base = new URL(historyUrl(device, null, port));
+export function sessionUrl(device, cursor, port = "3000", source = "simulator") {
+  const base = new URL(historyUrl(device, null, port, source));
   base.pathname = "/api/v1/charging/sessions";
   base.searchParams.set("device_id", device);
   if (cursor) {
@@ -67,11 +68,11 @@ const timestamp = (value) =>
   Number.isFinite(Date.parse(value));
 const decimal = (value) =>
   typeof value === "string" && /^\d+\.\d{6}$/.test(value);
-export function validateSessionPage(page, device) {
+export function validateSessionPage(page, device, source = "simulator") {
   if (
     !page ||
     page.device_id !== device ||
-    page.source !== "simulator" ||
+    page.source !== source ||
     !timestamp(page.refreshed_at) ||
     typeof page.stale !== "boolean" ||
     !Array.isArray(page.sessions) ||
@@ -83,7 +84,7 @@ export function validateSessionPage(page, device) {
       !s ||
       typeof s.id !== "string" ||
       !timestamp(s.start) ||
-      !["charging", "waiting", "interrupted"].includes(s.state) ||
+      !["charging", "waiting", "interrupted", "completed"].includes(s.state) ||
       !(s.estimated_wh === null || decimal(s.estimated_wh)) ||
       !(s.measured_wh === null
         ? s.measured_coverage === "unknown"
@@ -93,6 +94,7 @@ export function validateSessionPage(page, device) {
       typeof s.missing_power !== "boolean" ||
       typeof s.gap_exceeded !== "boolean" ||
       !(s.offline_observed_at === null || timestamp(s.offline_observed_at)) ||
+      !(s.completion_observed_at === undefined || s.completion_observed_at === null || timestamp(s.completion_observed_at)) ||
       s.end !== null
     )
       throw new Error("Invalid simulator session");
@@ -117,10 +119,30 @@ export function explainSession(session) {
   if (session.missing_power) explanation.push("Some power readings are missing.");
   if (session.gap_exceeded) explanation.push("An observation gap exceeded the coverage threshold.");
   explanation.push(`Measured energy coverage is ${session.measured_coverage}.`);
+  if (session.state === "completed") {
+    explanation.push(session.completion_observed_at
+      ? `Completion was observed at ${session.completion_observed_at}; the exact end time remains unknown.`
+      : "Completion was reported; the observation time and exact end time are unknown.");
+  }
   if (session.state === "interrupted") {
     explanation.push(session.offline_observed_at
       ? "The session is interrupted; an offline observation was recorded. The exact end time is unknown."
       : "The session is interrupted. The exact end time is unknown.");
   }
   return explanation;
+}
+
+export function dashboardConfig(env = process.env) {
+  const source = env.SMARTHOME_API_SOURCE || "simulator";
+  if (!new Set(["simulator", "tuya_local"]).has(source))
+    throw new Error("Invalid dashboard source");
+  const deviceId = source === "simulator"
+    ? env.SMARTHOME_DEVICE_ID || env.SMARTHOME_DEMO_DEVICE_ID || "00000000-0000-0000-0000-000000000091"
+    : env.SMARTHOME_DEVICE_ID;
+  if (!deviceId || !uuid.test(deviceId)) throw new Error("Invalid device ID");
+  const token = env.SMARTHOME_API_TOKEN;
+  if (token && !/^[a-f\d]{64}$/i.test(token)) throw new Error("Invalid API token");
+  if (source === "tuya_local" && (!token || !env.SMARTHOME_DASHBOARD_USER || !env.SMARTHOME_DASHBOARD_PASSWORD))
+    throw new Error("Live dashboard requires API and browser authentication configuration");
+  return { source, deviceId, token };
 }

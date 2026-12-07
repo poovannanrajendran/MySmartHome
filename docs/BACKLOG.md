@@ -21,11 +21,12 @@
 
 The headless collector now accepts pre-normalised observations from stdin and automatically retries PostgreSQL delivery from the spool. Follow with query bounds, queue health metrics and a verified hardware-profile producer. The tariff domain now passes exact-cost and clock-change tests. Next persist configurable rate versions and apply them to covered session intervals.
 
-FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries, bounded ordered refresh and a simulator-only dashboard with derived explanations. Prioritise end-to-end read-only hardware validation next. Recovery beyond 1,000 rebuilt sessions, retention-aware freshness, export and production authentication remain open.
+FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries, bounded ordered refresh and a simulator-only dashboard with derived explanations. The first read-only charge is verified in isolated PostgreSQL and the private dashboard. Persistent import and power-cycle validation remain open. Recovery beyond 1,000 rebuilt sessions, retention-aware freshness, export and production authentication remain open.
 
 ### Multi-device collection and retention
 
-- [ ] **First · FR-001, FR-003–007, FR-015.** After the overnight capture finishes, check coverage and compare readings against the charger display or Smart Life. Stage only verified fields, replay twice into an authorised development database and check the private session view for duplicates, measured and estimated energy, and gaps.
+- [x] **FR-001, FR-003–007, FR-015.** Reconcile one scheduled charge, replay twice in isolated PostgreSQL, restore the private backup and check the authenticated session view.
+- [ ] **Next · FR-005, FR-015.** Verify an authorised Unix-socket connection to the persistent development database, apply approved migrations, replay the reviewed archive idempotently and check the private dashboard.
 - [ ] **Before the first plug or sensor · FR-002–005.** Add the device registry and generic metric storage with device, source, metric, timestamp, value, unit, quality and counter epoch where applicable. Keep EV observations and their projection trigger separate. Verify one plug and one sensor retain independent histories through restart and enqueue no EV session work. Unsupported metrics remain unavailable.
 - [ ] **Database housekeeping · FR-004–005, FR-012.** Compare representative history and replay query plans with and without the narrower device/time index. Drop it in an incremental migration if plans and timing hold up. Measure connection overhead with concurrent collectors and dashboard reads. Evaluate a small pool independently of any SQLx migration.
 - [ ] **Outage coverage · FR-004–005.** Benchmark durable enqueue and replay for a 72-hour outage at 11 devices and 30-second polls, about 95,000 observations before headroom. Size both record and byte limits from results. Verify restart, ordered replay, duplicates and visible queue saturation. Report queue depth, oldest pending age and retry failures.
@@ -36,7 +37,7 @@ FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session s
 
 | Priority | Requirements | Acceptance criteria |
 |---|---|---|
-| Next | FR-001, FR-003–007, FR-015 | Verify one read-only charge against the physical display, stage validated telemetry, replay it idempotently, and verify the session in an authorised development dashboard. Preserve private data boundaries for the public demo. |
+| Next | FR-001, FR-003–007, FR-015 | Load the verified charge into the authorised persistent development database and confirm the private dashboard. Validate the charger counter across a future power cycle. Preserve private data boundaries for the public demo. |
 | Next | Repository licensing | Apply the owner's selected licence and verify the README identifies it. |
 | Later | Phase 1, FR-003–007 | Introduce typed state, source, identity, time and errors at boundaries. Adopt CLI derive parsing and structured tracing with compatible invocation and secret-safe logs. |
 | Later | FR-005, FR-006, FR-012 | Compare bounded pooling with SQLx migration costs. Migrate only with equivalent restart, backfill, ordering and concurrency tests. Expand Rust integration coverage alongside the PostgreSQL and HTTP acceptance harness. |
