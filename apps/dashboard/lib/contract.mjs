@@ -85,7 +85,9 @@ export function validateSessionPage(page, device) {
       !timestamp(s.start) ||
       !["charging", "waiting", "interrupted"].includes(s.state) ||
       !(s.estimated_wh === null || decimal(s.estimated_wh)) ||
-      s.measured_wh !== null ||
+      !(s.measured_wh === null
+        ? s.measured_coverage === "unknown"
+        : decimal(s.measured_wh) && ["partial", "complete"].includes(s.measured_coverage)) ||
       !decimal(s.covered_seconds) ||
       !["complete", "partial"].includes(s.completeness) ||
       typeof s.missing_power !== "boolean" ||

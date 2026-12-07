@@ -22,7 +22,8 @@ export type Session = {
   start: string;
   state: "charging" | "waiting" | "interrupted";
   estimated_wh: string | null;
-  measured_wh: null;
+  measured_wh: string | null;
+  measured_coverage: "unknown" | "partial" | "complete";
   covered_seconds: string;
   completeness: "complete" | "partial";
   missing_power: boolean;

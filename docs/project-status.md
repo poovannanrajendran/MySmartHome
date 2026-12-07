@@ -141,3 +141,11 @@ Next persist counter epochs and verify measured session energy with synthetic fi
 ## Reviewed capture backfill
 
 Offline staging joins an explicitly reviewed state and power CSV to archived capture timestamps and emits duplicate-safe collector input. Raw data-point mapping and shared PostgreSQL provisioning remain prerequisites for live imports. The staging tests first failed on the missing module. Twelve TinyTuya tests passed after implementation. A synthetic disposable PostgreSQL smoke test staged, collected and replayed three readings twice, preserving three rows and projecting one interrupted session with 5 Wh estimated energy.
+
+## Durable counter epochs and measured session energy
+
+FR-005–007 now persist the current counter epoch and continuity state per device and source. PostgreSQL commits that state with the session projection. Direct ingestion and the outage spool accept exact milliwatt-hours and independently verified reset evidence. Existing inputs remain valid. Session output and the simulator dashboard show measured watt-hours and their coverage alongside the power estimate. Coverage applies to observed charging intervals, and the exact end remains unknown.
+
+The tracker test initially failed on the missing microsecond checkpoint type, and the dashboard contract initially rejected measured energy. Formatting, locked checks, Clippy, all 22 Rust tests, 12 TinyTuya tests, four dashboard tests, dashboard type checking and the production build passed. Disposable PostgreSQL tests verified complete and partial totals, missing readings, gaps, reset, restart, late replay, source isolation and preservation of a legacy checkpoint with 11,000 observations.
+
+Next extend recovery for counter-bearing scopes that exceed the bounded late-replay limit. Live counter mapping and import of private captures still require validation. Verification used synthetic observations and disposable PostgreSQL.

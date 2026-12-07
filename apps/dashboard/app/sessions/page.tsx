@@ -185,7 +185,11 @@ export default async function Sessions({
                               ? "Unknown"
                               : `${s.estimated_wh} Wh`}
                           </td>
-                          <td>Unknown</td>
+                          <td>
+                            {s.measured_wh === null
+                              ? "Unknown"
+                              : `${s.measured_wh} Wh (${s.measured_coverage})`}
+                          </td>
                           <td>Unknown</td>
                           <td>
                             {s.completeness}

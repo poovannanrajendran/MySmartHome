@@ -33,6 +33,7 @@ start_postgres() {
 }
 start_postgres
 "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -f "$(dirname "$0")/../../migrations/0001_observations.sql" >/dev/null
+"$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0007_counter_observations.sql" >/dev/null
 "$bins/pg_ctl" -D "$root/data" -m immediate stop >/dev/null
 
 state="$root/state"
@@ -77,7 +78,7 @@ while [ "$i" -lt 150 ]; do
   i=$((i + 1)); sleep 0.1
 done
 [ "${count:-}" = 1 ] || { echo 'collector did not recover automatically' >&2; cat "$root/error" >&2; exit 1; }
-printf '%b\n' '00000000-0000-0000-0000-000000000081	simulator	auto-2	2026-05-01T00:01:00Z	waiting	missing' >&3
+printf '%b\n' '00000000-0000-0000-0000-000000000081\tsimulator\tauto-2\t2026-05-01T00:01:00Z\twaiting\tmissing\t98765\tfalse' >&3
 wait_for "$root/output" buffered
 i=0
 while [ "$i" -lt 100 ]; do
@@ -91,6 +92,8 @@ wait_for "$root/output" '^pending=0 '
 wait "$collector_pid"
 collector_pid=
 [ "$("$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -Atc 'SELECT count(*) FROM mysmarthome.observations')" = 2 ]
+counter_result=$("$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -Atc "SELECT counter_mwh || ':' || reset_verified FROM mysmarthome.observations WHERE observation_id='auto-2'")
+[ "$counter_result" = '98765:false' ]
 [ "$(wc -l < "$state/observations.v1" | tr -d ' ')" -eq 1 ]
 
 # EOF during an outage exits promptly and leaves accepted work durable.

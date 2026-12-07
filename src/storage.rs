@@ -1,6 +1,7 @@
 //! Socket-only observation repository. All observations here are explicitly supplied.
 use std::{env, io, path::Path, time::Duration};
 
+use crate::energy_counter::{CounterCheckpoint, PreciseEnergyCounter, Quality};
 use postgres::{Client, Config, GenericClient, NoTls};
 
 fn error(e: impl std::fmt::Display) -> io::Error {
@@ -50,7 +51,15 @@ pub fn ingest(
     observed: &str,
     state: &str,
     power: Option<i32>,
+    counter: CounterReading,
 ) -> io::Result<String> {
+    let CounterReading {
+        counter_mwh,
+        reset_verified,
+    } = counter;
+    if counter_mwh.is_some_and(|value| value < 0) || (reset_verified && counter_mwh.is_none()) {
+        return Err(error("invalid counter observation"));
+    }
     if !valid_timestamp(observed) {
         return Err(error(
             "timestamp must be UTC RFC3339 with seconds and optional six-digit fractional seconds",
@@ -60,9 +69,9 @@ pub fn ingest(
     let mut tx = client.transaction().map_err(error)?;
     tx.batch_execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '5s'")
         .map_err(error)?;
-    let inserted = tx.execute("INSERT INTO mysmarthome.observations (device_id, source, observation_id, observed_at, state, power_w) VALUES ($1::text::uuid, $2, $3, $4::text::timestamptz, $5, $6) ON CONFLICT (device_id, source, observation_id) DO NOTHING", &[&device, &source, &id, &observed, &state, &power]).map_err(error)?;
+    let inserted = tx.execute("INSERT INTO mysmarthome.observations (device_id, source, observation_id, observed_at, state, power_w, counter_mwh, reset_verified) VALUES ($1::text::uuid, $2, $3, $4::text::timestamptz, $5, $6, $7, $8) ON CONFLICT (device_id, source, observation_id) DO NOTHING", &[&device, &source, &id, &observed, &state, &power, &counter_mwh, &reset_verified]).map_err(error)?;
     if inserted == 0 {
-        let row = tx.query_one("SELECT observed_at = $4::text::timestamptz AND state = $5 AND power_w IS NOT DISTINCT FROM $6 FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND observation_id = $3", &[&device, &source, &id, &observed, &state, &power]).map_err(error)?;
+        let row = tx.query_one("SELECT observed_at = $4::text::timestamptz AND state = $5 AND power_w IS NOT DISTINCT FROM $6 AND counter_mwh IS NOT DISTINCT FROM $7 AND reset_verified = $8 FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND observation_id = $3", &[&device, &source, &id, &observed, &state, &power, &counter_mwh, &reset_verified]).map_err(error)?;
         if !row.get::<_, bool>(0) {
             return Err(error("conflicting observation identity"));
         }
@@ -74,6 +83,12 @@ pub fn ingest(
         "duplicate\n"
     }
     .into())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CounterReading {
+    pub counter_mwh: Option<i64>,
+    pub reset_verified: bool,
 }
 
 pub fn list(device: &str, source: &str) -> io::Result<String> {
@@ -321,7 +336,7 @@ fn project_with(
         limit,
         max_gap_s,
         bounded,
-        (None, None, false),
+        (None, None, false, None),
     )
     .map(|projection| (projection.sessions, projection.truncated))
 }
@@ -333,7 +348,15 @@ struct ProjectionBatch {
     scanned: usize,
     last: Option<(String, String)>,
     omitted: Option<(String, String)>,
+    counter: CounterCheckpoint,
 }
+
+type ProjectionCheckpoint<'a> = (
+    Option<(&'a str, &'a str)>,
+    Option<ProjectedSession>,
+    bool,
+    Option<CounterCheckpoint>,
+);
 
 fn project_from(
     client: &mut impl GenericClient,
@@ -342,16 +365,24 @@ fn project_from(
     limit: usize,
     max_gap_s: u64,
     bounded: bool,
-    checkpoint: (Option<(&str, &str)>, Option<ProjectedSession>, bool),
+    checkpoint: ProjectionCheckpoint<'_>,
 ) -> io::Result<ProjectionBatch> {
     use postgres::fallible_iterator::FallibleIterator;
-    let (after, initial, partial) = checkpoint;
+    let (after, initial, partial, counter_state) = checkpoint;
+    let gap_us = max_gap_s
+        .checked_mul(1_000_000)
+        .ok_or_else(|| error("counter gap overflow"))?;
+    let mut counter = match counter_state {
+        Some(state) => PreciseEnergyCounter::restore(gap_us, state)
+            .ok_or_else(|| error("invalid counter checkpoint"))?,
+        None => PreciseEnergyCounter::new(gap_us),
+    };
     let sql = if after.is_some() {
-        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND (observed_at, observation_id COLLATE \"C\") > ($3::text::timestamptz, $4::text COLLATE \"C\") ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w, counter_mwh, reset_verified FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 AND (observed_at, observation_id COLLATE \"C\") > ($3::text::timestamptz, $4::text COLLATE \"C\") ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
     } else if bounded {
-        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w, counter_mwh, reset_verified FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\" LIMIT 10001"
     } else {
-        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\""
+        "SELECT observation_id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), (extract(epoch FROM observed_at) * 1000000)::bigint, state, power_w, counter_mwh, reset_verified FROM mysmarthome.observations WHERE device_id = $1::text::uuid AND source = $2 ORDER BY observed_at, observation_id COLLATE \"C\""
     };
     let stmt = client.prepare(sql).map_err(error)?;
     let mut rows = if let Some((time, id)) = after {
@@ -387,6 +418,11 @@ fn project_from(
         last = Some((time.clone(), id.clone()));
         let micros: i64 = row.get(2);
         let power: Option<i32> = row.get(4);
+        let counter_mwh: Option<i64> = row.get(5);
+        let reset: bool = row.get(6);
+        // Map signed PostgreSQL microseconds into an order-preserving unsigned range.
+        let time_us = (micros as u64) ^ (1_u64 << 63);
+        let counter_update = counter.ingest(time_us, counter_mwh.map(|v| v as u64), reset);
         match state.as_str() {
             "charging" => {
                 if current.is_none() {
@@ -403,6 +439,28 @@ fn project_from(
                     current = Some(ProjectedSession::new(id, time));
                 }
                 let session = current.as_mut().expect("session was created");
+                if session.measured_previous {
+                    if let Some(delta) = counter_update.consumption_mwh {
+                        session.measured_mwh = session
+                            .measured_mwh
+                            .checked_add(u128::from(delta))
+                            .ok_or_else(|| error("measured energy overflow"))?;
+                        session.measured_seen = true;
+                    } else {
+                        session.measured_partial = true;
+                    }
+                } else if session.previous.is_some() {
+                    session.measured_partial = true;
+                }
+                session.measured_previous = counter_mwh.is_some()
+                    && matches!(
+                        counter_update.quality,
+                        Quality::Baseline
+                            | Quality::Continuous
+                            | Quality::Gap
+                            | Quality::VerifiedReset
+                            | Quality::RecoveryAfterUnverifiedDrop
+                    );
                 if let Some((previous_time, previous_power)) = session.previous.take() {
                     let delta = micros
                         .checked_sub(previous_time)
@@ -437,6 +495,8 @@ fn project_from(
                     if session.previous.take().is_some() {
                         session.partial = true;
                     }
+                    session.measured_previous = false;
+                    session.measured_partial = true;
                     session.state = "waiting";
                 }
             }
@@ -461,6 +521,7 @@ fn project_from(
         scanned,
         last,
         omitted,
+        counter: counter.checkpoint(),
     })
 }
 
@@ -471,6 +532,7 @@ pub struct SessionOutput {
     state: String,
     estimated_wh: Option<String>,
     measured_wh: Option<String>,
+    measured_coverage: String,
     covered_seconds: String,
     completeness: String,
     missing_power: bool,
@@ -491,6 +553,10 @@ struct ProjectedSession {
     missing_power: bool,
     gap_exceeded: bool,
     offline: Option<String>,
+    measured_mwh: u128,
+    measured_seen: bool,
+    measured_partial: bool,
+    measured_previous: bool,
 }
 impl ProjectedSession {
     fn new(id: String, start: String) -> Self {
@@ -505,6 +571,10 @@ impl ProjectedSession {
             missing_power: false,
             gap_exceeded: false,
             offline: None,
+            measured_mwh: 0,
+            measured_seen: false,
+            measured_partial: false,
+            measured_previous: false,
         }
     }
     fn output(&self) -> SessionOutput {
@@ -515,7 +585,21 @@ impl ProjectedSession {
             state: self.state.into(),
             estimated_wh: (self.active_us > 0)
                 .then(|| format!("{}.{:06}", micro_wh / 1_000_000, micro_wh % 1_000_000)),
-            measured_wh: None,
+            measured_wh: self.measured_seen.then(|| {
+                format!(
+                    "{}.{:03}000",
+                    self.measured_mwh / 1000,
+                    self.measured_mwh % 1000
+                )
+            }),
+            measured_coverage: if !self.measured_seen {
+                "unknown"
+            } else if self.measured_partial {
+                "partial"
+            } else {
+                "complete"
+            }
+            .into(),
             covered_seconds: format!(
                 "{}.{:06}",
                 self.active_us / 1_000_000,
@@ -531,16 +615,22 @@ impl ProjectedSession {
     fn render(&self) -> String {
         let result = self.output();
         format!(
-            "{}|{}|{}|estimated_wh={}|measured_wh=unknown|covered_seconds={}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown\n",
+            "{}|{}|{}|estimated_wh={}|measured_wh={}|covered_seconds={}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown{}\n",
             encode_id(&result.id),
             result.start,
             result.state,
             result.estimated_wh.as_deref().unwrap_or("unknown"),
+            result.measured_wh.as_deref().unwrap_or("unknown"),
             result.covered_seconds,
             result.completeness,
             result.missing_power,
             result.gap_exceeded,
-            result.offline_observed_at.as_deref().unwrap_or("unknown")
+            result.offline_observed_at.as_deref().unwrap_or("unknown"),
+            if result.measured_wh.is_some() {
+                format!("|measured_coverage={}", result.measured_coverage)
+            } else {
+                String::new()
+            }
         )
     }
 }
@@ -628,7 +718,7 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
     // A versioned state belongs to exactly the committed cursor and generation.
     // Legacy checkpoints deliberately fall back to bounded replay.
     let resume = if let (Some(time), Some(id)) = (&earliest_time, &earliest_id) {
-        tx.query_opt("SELECT to_char(c.last_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),c.last_id,c.active_id,to_char(c.active_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),c.active_state,c.previous_us,c.previous_power,c.active_us::text,c.watt_us::text,c.partial,c.missing_power,c.gap_exceeded FROM mysmarthome.session_checkpoint c JOIN mysmarthome.session_refresh r USING(device_id,source) WHERE c.device_id=$1::text::uuid AND c.source=$2 AND c.state_version=1 AND c.state_generation=r.generation AND (c.last_at,c.last_id COLLATE \"C\") < ($3::text::timestamptz,$4::text COLLATE \"C\")", &[&device,&source,time,id]).map_err(error)?
+        tx.query_opt("SELECT to_char(c.last_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),c.last_id,c.active_id,to_char(c.active_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),c.active_state,c.previous_us,c.previous_power,c.active_us::text,c.watt_us::text,c.partial,c.missing_power,c.gap_exceeded,c.counter_checkpoint,c.measured_mwh::text,c.measured_seen,c.measured_partial,c.measured_previous FROM mysmarthome.session_checkpoint c JOIN mysmarthome.session_refresh r USING(device_id,source) WHERE c.device_id=$1::text::uuid AND c.source=$2 AND c.state_version=1 AND c.counter_checkpoint IS NOT NULL AND c.state_generation=r.generation AND (c.last_at,c.last_id COLLATE \"C\") < ($3::text::timestamptz,$4::text COLLATE \"C\")", &[&device,&source,time,id]).map_err(error)?
     } else {
         None
     };
@@ -661,6 +751,14 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
                 missing_power: row.try_get(10).map_err(error)?,
                 gap_exceeded: row.try_get(11).map_err(error)?,
                 offline: None,
+                measured_mwh: row
+                    .try_get::<_, String>(13)
+                    .map_err(error)?
+                    .parse()
+                    .map_err(error)?,
+                measured_seen: row.try_get(14).map_err(error)?,
+                measured_partial: row.try_get(15).map_err(error)?,
+                measured_previous: row.try_get(16).map_err(error)?,
             })
         } else {
             None
@@ -668,6 +766,13 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
     } else {
         None
     };
+    let counter_state: Option<CounterCheckpoint> = resume
+        .as_ref()
+        .map(|row| {
+            serde_json::from_str::<CounterCheckpoint>(&row.get::<_, String>(12)).map_err(error)
+        })
+        .transpose()?;
+    let has_counter: bool = resume.is_none() && tx.query_one("SELECT EXISTS(SELECT 1 FROM mysmarthome.observations WHERE device_id=$1::text::uuid AND source=$2 AND counter_mwh IS NOT NULL)", &[&device, &source]).map_err(error)?.get(0);
     let active_anchor = initial.as_ref().map(|s| (s.start.clone(), s.id.clone()));
     // Only trust boundaries strictly before the earliest new input and no later
     // than the prior checkpoint. Rebuild the open suffix from that boundary.
@@ -675,7 +780,7 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
         resume
             .as_ref()
             .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
-    } else if let (Some(time), Some(id)) = (&earliest_time, &earliest_id) {
+    } else if !has_counter && let (Some(time), Some(id)) = (&earliest_time, &earliest_id) {
         tx.query_opt("SELECT to_char(o.observed_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),o.observation_id FROM mysmarthome.observations o JOIN mysmarthome.session_checkpoint c USING(device_id,source) WHERE o.device_id=$1::text::uuid AND o.source=$2 AND o.state='offline' AND (o.observed_at,o.observation_id COLLATE \"C\") <= (c.last_at,c.last_id COLLATE \"C\") AND (o.observed_at,o.observation_id COLLATE \"C\") < ($3::text::timestamptz,$4::text COLLATE \"C\") ORDER BY o.observed_at DESC,o.observation_id COLLATE \"C\" DESC LIMIT 1", &[&device,&source,time,id]).map_err(error)?.map(|r| (r.get::<_, String>(0),r.get::<_, String>(1)))
     } else {
         None
@@ -689,6 +794,7 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
         scanned,
         last,
         omitted,
+        counter,
         ..
     } = project_from(
         &mut tx,
@@ -697,7 +803,7 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
         1000,
         900,
         true,
-        (after, initial, resume.is_some()),
+        (after, initial, resume.is_some(), counter_state),
     )?;
     let checkpoint_count = tx.query_opt("SELECT r.observation_count FROM mysmarthome.session_refresh r JOIN mysmarthome.session_checkpoint c USING(device_id,source) WHERE r.device_id=$1::text::uuid AND r.source=$2", &[&device,&source]).map_err(error)?;
     let count: i64 = if let (Some(previous), Some(change)) = (checkpoint_count, dirty.as_ref()) {
@@ -723,19 +829,21 @@ pub fn refresh_sessions(device: &str, source: &str) -> io::Result<String> {
     }
     for session in sessions {
         let s = session.output();
-        tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at]).map_err(error)?;
+        tx.execute("INSERT INTO mysmarthome.session_projection(device_id,source,id,start_at,state,estimated_wh,covered_seconds,completeness,missing_power,gap_exceeded,offline_at,measured_wh,measured_coverage) VALUES($1::text::uuid,$2,$3,$4::text::timestamptz,$5,$6::text::numeric,$7::text::numeric,$8,$9,$10,$11::text::timestamptz,$12::text::numeric,$13)", &[&device,&source,&s.id,&s.start,&s.state,&s.estimated_wh,&s.covered_seconds,&s.completeness,&s.missing_power,&s.gap_exceeded,&s.offline_observed_at,&s.measured_wh,&s.measured_coverage]).map_err(error)?;
     }
     if let Some((time, id)) = last {
         tx.execute("INSERT INTO mysmarthome.session_checkpoint(device_id,source,last_at,last_id) VALUES ($1::text::uuid,$2,$3::text::timestamptz,$4) ON CONFLICT(device_id,source) DO UPDATE SET last_at=EXCLUDED.last_at,last_id=EXCLUDED.last_id", &[&device,&source,&time,&id]).map_err(error)?;
     }
+    let counter_json = serde_json::to_string(&counter).map_err(error)?;
     if let Some(s) = current {
         let previous_us = s.previous.map(|p| p.0);
         let previous_power = s.previous.and_then(|p| p.1);
         let active_us = s.active_us.to_string();
         let watt_us = s.watt_us.to_string();
-        tx.execute("UPDATE mysmarthome.session_checkpoint SET state_version=1,state_generation=(SELECT generation FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2),active_id=$3,active_start=$4::text::timestamptz,active_state=$5,previous_us=$6,previous_power=$7,active_us=$8::text::numeric,watt_us=$9::text::numeric,partial=$10,missing_power=$11,gap_exceeded=$12 WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source,&s.id,&s.start,&s.state,&previous_us,&previous_power,&active_us,&watt_us,&s.partial,&s.missing_power,&s.gap_exceeded]).map_err(error)?;
+        let measured_mwh = s.measured_mwh.to_string();
+        tx.execute("UPDATE mysmarthome.session_checkpoint SET state_version=1,state_generation=(SELECT generation FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2),active_id=$3,active_start=$4::text::timestamptz,active_state=$5,previous_us=$6,previous_power=$7,active_us=$8::text::numeric,watt_us=$9::text::numeric,partial=$10,missing_power=$11,gap_exceeded=$12,counter_checkpoint=$13,measured_mwh=$14::text::numeric,measured_seen=$15,measured_partial=$16,measured_previous=$17 WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source,&s.id,&s.start,&s.state,&previous_us,&previous_power,&active_us,&watt_us,&s.partial,&s.missing_power,&s.gap_exceeded,&counter_json,&measured_mwh,&s.measured_seen,&s.measured_partial,&s.measured_previous]).map_err(error)?;
     } else {
-        tx.execute("UPDATE mysmarthome.session_checkpoint SET state_version=1,state_generation=(SELECT generation FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2),active_id=NULL,active_start=NULL,active_state=NULL,previous_us=NULL,previous_power=NULL,active_us=NULL,watt_us=NULL,partial=NULL,missing_power=NULL,gap_exceeded=NULL WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source]).map_err(error)?;
+        tx.execute("UPDATE mysmarthome.session_checkpoint SET state_version=1,state_generation=(SELECT generation FROM mysmarthome.session_refresh WHERE device_id=$1::text::uuid AND source=$2),active_id=NULL,active_start=NULL,active_state=NULL,previous_us=NULL,previous_power=NULL,active_us=NULL,watt_us=NULL,partial=NULL,missing_power=NULL,gap_exceeded=NULL,counter_checkpoint=$3,measured_mwh=NULL,measured_seen=NULL,measured_partial=NULL,measured_previous=NULL WHERE device_id=$1::text::uuid AND source=$2", &[&device,&source,&counter_json]).map_err(error)?;
     }
     let partial = omitted.is_some();
     if let Some(revision) = revision {
@@ -846,7 +954,7 @@ pub fn session_page(
     let time = cursor.map(|c| c.0);
     let id = cursor.and_then(|c| decode_id(c.1));
     let size = (limit + 1) as i64;
-    let rows=tx.query("SELECT id,to_char(start_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),state,estimated_wh::text,covered_seconds::text,completeness,missing_power,gap_exceeded,to_char(offline_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2 AND ($3::text IS NULL OR (start_at,id COLLATE \"C\") > ($3::text::timestamptz,$4::text COLLATE \"C\")) ORDER BY start_at,id COLLATE \"C\" LIMIT $5", &[&device,&source,&time,&id,&size]).map_err(error)?;
+    let rows=tx.query("SELECT id,to_char(start_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),state,estimated_wh::text,covered_seconds::text,completeness,missing_power,gap_exceeded,measured_wh::text,measured_coverage,to_char(offline_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM mysmarthome.session_projection WHERE device_id=$1::text::uuid AND source=$2 AND ($3::text IS NULL OR (start_at,id COLLATE \"C\") > ($3::text::timestamptz,$4::text COLLATE \"C\")) ORDER BY start_at,id COLLATE \"C\" LIMIT $5", &[&device,&source,&time,&id,&size]).map_err(error)?;
     let more = rows.len() > limit;
     let sessions: Vec<_> = rows
         .iter()
@@ -856,12 +964,15 @@ pub fn session_page(
             start: r.get(1),
             state: r.get(2),
             estimated_wh: r.get(3),
-            measured_wh: None,
+            measured_wh: r
+                .get::<_, Option<String>>(8)
+                .map(|value| format!("{value}000")),
+            measured_coverage: r.get(9),
             covered_seconds: r.get(4),
             completeness: r.get(5),
             missing_power: r.get(6),
             gap_exceeded: r.get(7),
-            offline_observed_at: r.get(8),
+            offline_observed_at: r.get(10),
             end: None,
         })
         .collect();

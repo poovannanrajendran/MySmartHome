@@ -64,6 +64,7 @@ test("stored simulator session pages preserve provenance and generation cursors"
         state: "interrupted",
         estimated_wh: "12.000000",
         measured_wh: null,
+        measured_coverage: "unknown",
         covered_seconds: "10.000000",
         completeness: "partial",
         missing_power: true,
@@ -75,6 +76,14 @@ test("stored simulator session pages preserve provenance and generation cursors"
     next_cursor: cursor,
   };
   assert.equal(validateSessionPage(page, id).sessions[0].measured_wh, null);
+  const measured = {
+    ...page,
+    sessions: [{ ...page.sessions[0], measured_wh: "12.125000", measured_coverage: "partial" }],
+  };
+  assert.equal(validateSessionPage(measured, id).sessions[0].measured_wh, "12.125000");
+  assert.throws(() =>
+    validateSessionPage({ ...measured, sessions: [{ ...measured.sessions[0], measured_coverage: "unknown" }] }, id),
+  );
   assert.throws(() =>
     validateSessionPage({ ...page, source: "tuya_local" }, id),
   );

@@ -8,7 +8,51 @@ use std::{
 
 use smarthome_cli::{buffer, collector, journal, storage};
 
-const USAGE: &str = "Usage: smarthome serve | smarthome collect <state-directory> | smarthome session worker | smarthome session work-once | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation replay <state-directory> | smarthome session refresh <device-uuid> <source> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]";
+const USAGE: &str = "Usage: smarthome serve | smarthome collect <state-directory> | smarthome session worker | smarthome session work-once | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> [counter-mwh|missing reset-verified] | smarthome observation replay <state-directory> | smarthome session refresh <device-uuid> <source> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> [counter-mwh|missing reset-verified] | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]";
+
+fn supplied_counter(
+    counter: Option<&OsString>,
+    reset: Option<&OsString>,
+) -> io::Result<(Option<i64>, bool)> {
+    match (counter, reset) {
+        (None, None) => Ok((None, false)),
+        (Some(counter), Some(reset)) => {
+            let text = counter
+                .to_str()
+                .ok_or_else(|| io::Error::other("invalid counter"))?;
+            let counter = if text == "missing" {
+                None
+            } else {
+                Some(
+                    text.parse::<i64>()
+                        .map_err(|_| io::Error::other("invalid counter"))?,
+                )
+            };
+            let reset = reset
+                .to_str()
+                .and_then(|s| s.parse::<bool>().ok())
+                .ok_or_else(|| io::Error::other("invalid reset flag"))?;
+            Ok((counter, reset))
+        }
+        _ => Err(io::Error::other(
+            "counter and reset flag must be supplied together",
+        )),
+    }
+}
+
+fn supplied_power(power: &OsString) -> io::Result<Option<i32>> {
+    let text = power
+        .to_str()
+        .ok_or_else(|| io::Error::other("invalid power"))?;
+    if text == "missing" {
+        Ok(None)
+    } else {
+        Ok(Some(
+            text.parse::<i32>()
+                .map_err(|_| io::Error::other("invalid power"))?,
+        ))
+    }
+}
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
@@ -26,25 +70,49 @@ fn run(args: &[OsString]) -> io::Result<String> {
             state,
             power,
         ] if command == "observation" && action == "buffer" => {
-            let text = power
-                .to_str()
-                .ok_or_else(|| io::Error::other("invalid power"))?;
-            let power = if text == "missing" {
-                None
-            } else {
-                Some(
-                    text.parse::<i32>()
-                        .map_err(|_| io::Error::other("invalid power"))?,
-                )
-            };
+            let power = supplied_power(power)?;
             buffer::enqueue(
                 Path::new(directory),
-                &device.to_string_lossy(),
-                &source.to_string_lossy(),
-                &id.to_string_lossy(),
-                &time.to_string_lossy(),
-                &state.to_string_lossy(),
-                power,
+                buffer::Observation {
+                    device: device.to_string_lossy().into_owned(),
+                    source: source.to_string_lossy().into_owned(),
+                    id: id.to_string_lossy().into_owned(),
+                    time: time.to_string_lossy().into_owned(),
+                    state: state.to_string_lossy().into_owned(),
+                    power,
+                    counter: storage::CounterReading::default(),
+                },
+            )
+        }
+        [
+            command,
+            action,
+            directory,
+            device,
+            source,
+            id,
+            time,
+            state,
+            power,
+            counter,
+            reset,
+        ] if command == "observation" && action == "buffer" => {
+            let power = supplied_power(power)?;
+            let (counter, reset) = supplied_counter(Some(counter), Some(reset))?;
+            buffer::enqueue(
+                Path::new(directory),
+                buffer::Observation {
+                    device: device.to_string_lossy().into_owned(),
+                    source: source.to_string_lossy().into_owned(),
+                    id: id.to_string_lossy().into_owned(),
+                    time: time.to_string_lossy().into_owned(),
+                    state: state.to_string_lossy().into_owned(),
+                    power,
+                    counter: storage::CounterReading {
+                        counter_mwh: counter,
+                        reset_verified: reset,
+                    },
+                },
             )
         }
         [command, action] if command == "session" && action == "work-once" => {
@@ -86,17 +154,7 @@ fn run(args: &[OsString]) -> io::Result<String> {
         [command, action, device, source, id, time, state, power]
             if command == "observation" && action == "ingest" =>
         {
-            let power = power
-                .to_str()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid power"))?;
-            let power =
-                if power == "missing" {
-                    None
-                } else {
-                    Some(power.parse::<i32>().map_err(|_| {
-                        io::Error::new(io::ErrorKind::InvalidInput, "invalid power")
-                    })?)
-                };
+            let power = supplied_power(power)?;
             storage::ingest(
                 &device.to_string_lossy(),
                 &source.to_string_lossy(),
@@ -104,6 +162,34 @@ fn run(args: &[OsString]) -> io::Result<String> {
                 &time.to_string_lossy(),
                 &state.to_string_lossy(),
                 power,
+                storage::CounterReading::default(),
+            )
+        }
+        [
+            command,
+            action,
+            device,
+            source,
+            id,
+            time,
+            state,
+            power,
+            counter,
+            reset,
+        ] if command == "observation" && action == "ingest" => {
+            let power = supplied_power(power)?;
+            let (counter, reset) = supplied_counter(Some(counter), Some(reset))?;
+            storage::ingest(
+                &device.to_string_lossy(),
+                &source.to_string_lossy(),
+                &id.to_string_lossy(),
+                &time.to_string_lossy(),
+                &state.to_string_lossy(),
+                power,
+                storage::CounterReading {
+                    counter_mwh: counter,
+                    reset_verified: reset,
+                },
             )
         }
         [command] if command == "serve" => smarthome_cli::api::serve(),

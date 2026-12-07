@@ -84,7 +84,7 @@ fn read_records(dir: &Path, mut input: impl BufRead, output: &mut impl Write) ->
         let line = std::str::from_utf8(&bytes)
             .map_err(|_| io::Error::other("invalid collector record"))?;
         let fields: Vec<_> = line.split('\t').collect();
-        if fields.len() != 6 {
+        if fields.len() != 6 && fields.len() != 8 {
             return Err(io::Error::other("invalid collector record"));
         }
         let power = if fields[5] == "missing" {
@@ -96,8 +96,36 @@ fn read_records(dir: &Path, mut input: impl BufRead, output: &mut impl Write) ->
                     .map_err(|_| io::Error::other("invalid collector record"))?,
             )
         };
+        let counter = if fields.len() == 8 && fields[6] != "missing" {
+            Some(
+                fields[6]
+                    .parse::<i64>()
+                    .map_err(|_| io::Error::other("invalid collector record"))?,
+            )
+        } else {
+            None
+        };
+        let reset = if fields.len() == 8 {
+            fields[7]
+                .parse::<bool>()
+                .map_err(|_| io::Error::other("invalid collector record"))?
+        } else {
+            false
+        };
         buffer::enqueue(
-            dir, fields[0], fields[1], fields[2], fields[3], fields[4], power,
+            dir,
+            crate::buffer::Observation {
+                device: fields[0].to_owned(),
+                source: fields[1].to_owned(),
+                id: fields[2].to_owned(),
+                time: fields[3].to_owned(),
+                state: fields[4].to_owned(),
+                power,
+                counter: crate::storage::CounterReading {
+                    counter_mwh: counter,
+                    reset_verified: reset,
+                },
+            },
         )?;
         output.write_all(b"buffered\n")?;
         output.flush()?;

@@ -160,6 +160,70 @@ impl EnergyCounter {
     }
 }
 
+/// Serializable continuity state for a microsecond-resolution counter.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CounterCheckpoint {
+    pub last_time_us: Option<u64>,
+    pub last_energy_mwh: Option<u64>,
+    pub epoch: u64,
+    pub unverified_drop_pending: bool,
+}
+
+/// The continuity algorithm uses only differences, so the existing tracker can
+/// operate in microseconds when its inputs and gap limit use that same unit.
+#[derive(Clone)]
+pub struct PreciseEnergyCounter(EnergyCounter);
+
+impl PreciseEnergyCounter {
+    pub fn new(max_gap_us: u64) -> Self {
+        Self(EnergyCounter::new(CounterConfig {
+            max_gap_ms: max_gap_us,
+        }))
+    }
+
+    pub fn checkpoint(&self) -> CounterCheckpoint {
+        CounterCheckpoint {
+            last_time_us: self.0.last_valid.map(|r| r.observed_at_ms),
+            last_energy_mwh: self.0.last_valid.map(|r| r.energy_mwh),
+            epoch: self.0.epoch,
+            unverified_drop_pending: self.0.unverified_drop_pending,
+        }
+    }
+
+    pub fn restore(max_gap_us: u64, state: CounterCheckpoint) -> Option<Self> {
+        let last_valid = match (state.last_time_us, state.last_energy_mwh) {
+            (Some(observed_at_ms), Some(energy_mwh)) => Some(CounterReading {
+                observed_at_ms,
+                energy_mwh,
+            }),
+            (None, None) if !state.unverified_drop_pending && state.epoch == 0 => None,
+            _ => return None,
+        };
+        Some(Self(EnergyCounter {
+            config: CounterConfig {
+                max_gap_ms: max_gap_us,
+            },
+            last_valid,
+            epoch: state.epoch,
+            unverified_drop_pending: state.unverified_drop_pending,
+        }))
+    }
+
+    pub fn ingest(&mut self, time_us: u64, energy_mwh: Option<u64>, reset: bool) -> Update {
+        let sample = match energy_mwh {
+            Some(energy_mwh) => Sample::Reading {
+                observed_at_ms: time_us,
+                energy_mwh,
+            },
+            None => Sample::Missing {
+                observed_at_ms: time_us,
+            },
+        };
+        self.0
+            .ingest(sample, reset.then_some(ResetEvidence::Verified))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,5 +328,52 @@ mod tests {
         assert_eq!(recovered.quality, Quality::RecoveryAfterUnverifiedDrop);
         assert_eq!(recovered.consumption_mwh, None);
         assert_eq!(recovered.last_valid.unwrap().energy_mwh, 550);
+    }
+}
+
+#[cfg(test)]
+mod checkpoint_acceptance {
+    use super::*;
+
+    #[test]
+    fn malformed_checkpoints_are_rejected() {
+        let state = CounterCheckpoint {
+            last_time_us: Some(1),
+            last_energy_mwh: None,
+            epoch: 0,
+            unverified_drop_pending: false,
+        };
+        assert!(PreciseEnergyCounter::restore(1_000, state).is_none());
+        let state = CounterCheckpoint {
+            last_time_us: None,
+            last_energy_mwh: None,
+            epoch: 0,
+            unverified_drop_pending: true,
+        };
+        assert!(PreciseEnergyCounter::restore(1_000, state).is_none());
+    }
+
+    #[test]
+    fn microsecond_checkpoint_preserves_pending_drop_and_epoch() {
+        let mut c = PreciseEnergyCounter::new(1_000);
+        assert_eq!(
+            c.ingest(1_000_001, Some(500), false).quality,
+            Quality::Baseline
+        );
+        assert_eq!(
+            c.ingest(1_000_002, Some(100), false).quality,
+            Quality::UnverifiedDrop
+        );
+        let saved = c.checkpoint();
+        let mut resumed = PreciseEnergyCounter::restore(1_000, saved).unwrap();
+        assert_eq!(
+            resumed.ingest(1_000_003, Some(550), false).quality,
+            Quality::RecoveryAfterUnverifiedDrop
+        );
+        assert_eq!(resumed.ingest(1_000_004, Some(1), true).epoch, 1);
+        assert_eq!(
+            resumed.ingest(1_000_005, Some(5), false).consumption_mwh,
+            Some(4)
+        );
     }
 }

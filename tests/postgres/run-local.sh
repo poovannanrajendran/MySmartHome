@@ -26,9 +26,13 @@ if [ -n "$cli" ]; then
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0004_automatic_projection.sql"
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0005_active_checkpoint.sql"
   env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0006_retry_ordered_backlogs.sql"
+  env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0007_counter_observations.sql"
+  env -i PATH="$PATH" "$bins/psql" -X -w -h "$root" -p 5432 -U mysmarthome_test -d postgres -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../../migrations/0008_counter_projection.sql"
   env -i PATH="$PATH" sh "$(dirname "$0")/automatic-projection.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/active-checkpoint.sh" "$cli" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/bounded-drain.sh" "$cli" "$root"
+  env -i PATH="$PATH" sh "$(dirname "$0")/counter-observations.sh" "$cli" "$root"
+  env -i PATH="$PATH" sh "$(dirname "$0")/counter-projection.sh" "$cli" "$root"
 
 
   env -i PATH="$PATH" sh "$(dirname "$0")/cli-replay.sh" "$cli" "$root"
@@ -37,4 +41,5 @@ if [ -n "$cli" ]; then
   env -i PATH="$PATH" sh "$(dirname "$0")/durable-buffer.sh" "$cli" "$root" "$root/buffer-state"
   env -i PATH="$PATH" python3 "$(dirname "$0")/http-api.py" "$cli" "$bins" "$root"
   env -i PATH="$PATH" sh "$(dirname "$0")/automatic-collector.sh" "$bins" "$cli"
+  env -i PATH="$PATH" sh "$(dirname "$0")/counter-upgrade.sh" "$bins" "$cli"
 fi

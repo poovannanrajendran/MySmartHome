@@ -93,6 +93,15 @@ try:
     payload = json.loads(body)
     assert status == 200 and not payload["stale"] and len(payload["sessions"]) == 1
     assert payload["sessions"][0]["measured_wh"] is None
+    assert payload["sessions"][0]["measured_coverage"] == "unknown"
+    counter_path = "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000910&source=simulator"
+    status, body = get(base, counter_path, f"Bearer {token}")
+    counter_sessions = json.loads(body)["sessions"]
+    assert status == 200 and counter_sessions[0]["measured_wh"] == "0.500000"
+    assert counter_sessions[0]["measured_coverage"] == "partial"
+    assert counter_sessions[0]["estimated_wh"] is None and counter_sessions[0]["end"] is None
+    assert counter_sessions[1]["measured_wh"] == "0.010000"
+    assert counter_sessions[1]["measured_coverage"] == "complete"
     assert payload["sessions"][0]["state"] == "waiting"
     status, body = get(base, "/api/v1/charging/sessions?device_id=00000000-0000-0000-0000-000000000052&source=simulator", f"Bearer {token}")
     session = json.loads(body)["sessions"][0]

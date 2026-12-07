@@ -123,9 +123,20 @@ fn unhex(s: &str) -> io::Result<String> {
         .collect::<io::Result<Vec<_>>>()?;
     String::from_utf8(bytes).map_err(|_| err("invalid observation buffer"))
 }
-fn parse(line: &str) -> io::Result<(String, String, String, String, String, Option<i32>)> {
+#[derive(Clone, Debug)]
+pub struct Observation {
+    pub device: String,
+    pub source: String,
+    pub id: String,
+    pub time: String,
+    pub state: String,
+    pub power: Option<i32>,
+    pub counter: storage::CounterReading,
+}
+
+fn parse(line: &str) -> io::Result<Observation> {
     let fields = line.split('|').map(unhex).collect::<io::Result<Vec<_>>>()?;
-    if fields.len() != 6 {
+    if fields.len() != 6 && fields.len() != 8 {
         return Err(err("invalid observation buffer"));
     }
     let power = if fields[5] == "missing" {
@@ -137,27 +148,39 @@ fn parse(line: &str) -> io::Result<(String, String, String, String, String, Opti
                 .map_err(|_| err("invalid observation buffer"))?,
         )
     };
-    validate(
-        &fields[0], &fields[1], &fields[2], &fields[3], &fields[4], power,
-    )?;
-    Ok((
-        fields[0].clone(),
-        fields[1].clone(),
-        fields[2].clone(),
-        fields[3].clone(),
-        fields[4].clone(),
+    let counter_mwh = if fields.len() == 8 && fields[6] != "missing" {
+        Some(
+            fields[6]
+                .parse::<i64>()
+                .map_err(|_| err("invalid observation buffer"))?,
+        )
+    } else {
+        None
+    };
+    let reset_verified = if fields.len() == 8 {
+        fields[7]
+            .parse::<bool>()
+            .map_err(|_| err("invalid observation buffer"))?
+    } else {
+        false
+    };
+    let item = Observation {
+        device: fields[0].clone(),
+        source: fields[1].clone(),
+        id: fields[2].clone(),
+        time: fields[3].clone(),
+        state: fields[4].clone(),
         power,
-    ))
+        counter: storage::CounterReading {
+            counter_mwh,
+            reset_verified,
+        },
+    };
+    validate(&item)?;
+    Ok(item)
 }
-fn validate(
-    device: &str,
-    source: &str,
-    id: &str,
-    time: &str,
-    state: &str,
-    power: Option<i32>,
-) -> io::Result<()> {
-    let uuid = device.as_bytes();
+fn validate(item: &Observation) -> io::Result<()> {
+    let uuid = item.device.as_bytes();
     let valid_uuid = uuid.len() == 36
         && uuid.iter().enumerate().all(|(i, b)| {
             if [8, 13, 18, 23].contains(&i) {
@@ -167,43 +190,53 @@ fn validate(
             }
         });
     if !valid_uuid
-        || !matches!(source, "simulator" | "tuya_local")
-        || id.is_empty()
-        || id.chars().count() > 128
-        || id.contains('\0')
-        || !storage::valid_timestamp(time)
-        || !matches!(state, "waiting" | "charging" | "offline")
-        || power.is_some_and(|p| p < 0)
-        || (state == "offline" && power.is_some())
+        || !matches!(item.source.as_str(), "simulator" | "tuya_local")
+        || item.id.is_empty()
+        || item.id.chars().count() > 128
+        || item.id.contains('\0')
+        || !storage::valid_timestamp(&item.time)
+        || !matches!(item.state.as_str(), "waiting" | "charging" | "offline")
+        || item.power.is_some_and(|p| p < 0)
+        || (item.state == "offline" && item.power.is_some())
+        || item.counter.counter_mwh.is_some_and(|v| v < 0)
+        || (item.counter.reset_verified && item.counter.counter_mwh.is_none())
     {
         return Err(err("invalid observation"));
     }
     Ok(())
 }
-pub fn enqueue(
-    dir: &Path,
-    device: &str,
-    source: &str,
-    id: &str,
-    time: &str,
-    state: &str,
-    power: Option<i32>,
-) -> io::Result<String> {
-    validate(device, source, id, time, state, power)?;
+pub fn enqueue(dir: &Path, item: Observation) -> io::Result<String> {
+    validate(&item)?;
     let mut queue = Queue::open(dir)?;
-    let power = power.map_or_else(|| "missing".to_owned(), |p| p.to_string());
-    let device = device.to_ascii_lowercase();
-    let time = if time.len() == 20 {
-        format!("{}.000000Z", &time[..19])
+    let power = item
+        .power
+        .map_or_else(|| "missing".to_owned(), |p| p.to_string());
+    let counter = item
+        .counter
+        .counter_mwh
+        .map_or_else(|| "missing".to_owned(), |p| p.to_string());
+    let reset = item.counter.reset_verified.to_string();
+    let device = item.device.to_ascii_lowercase();
+    let time = if item.time.len() == 20 {
+        format!("{}.000000Z", &item.time[..19])
     } else {
-        time.to_owned()
+        item.time
     };
     queue.items.push(
-        [&device, source, id, &time, state, &power]
-            .iter()
-            .map(|s| hex(s))
-            .collect::<Vec<_>>()
-            .join("|"),
+        [
+            &device,
+            &item.source,
+            &item.id,
+            &time,
+            &item.state,
+            &power,
+            &counter,
+            &reset,
+        ]
+        .iter()
+        .map(|s| hex(s))
+        .collect::<Vec<_>>()
+        .join("|"),
     );
     queue.commit(dir)?;
     Ok("buffered\n".into())
@@ -237,8 +270,17 @@ pub fn replay_one(dir: &Path) -> io::Result<bool> {
         queue.items.first().cloned()
     };
     let Some(item) = item else { return Ok(false) };
-    let (device, source, id, time, state, power) = parse(&item)?;
-    storage::ingest(&device, &source, &id, &time, &state, power).map_err(|e| {
+    let record = parse(&item)?;
+    storage::ingest(
+        &record.device,
+        &record.source,
+        &record.id,
+        &record.time,
+        &record.state,
+        record.power,
+        record.counter,
+    )
+    .map_err(|e| {
         if e.to_string() == "conflicting observation identity" {
             err("observation replay conflict; pending items retained")
         } else {

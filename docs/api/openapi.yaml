@@ -220,7 +220,7 @@ components:
         generation: {type: integer, format: int64, minimum: 1}
     ChargingSession:
       type: object
-      required: [id, start, state, estimated_wh, measured_wh, covered_seconds, completeness, missing_power, gap_exceeded, offline_observed_at, end]
+      required: [id, start, state, estimated_wh, measured_wh, measured_coverage, covered_seconds, completeness, missing_power, gap_exceeded, offline_observed_at, end]
       properties:
         id: {type: string, description: ID of the first charging observation.}
         start: {$ref: '#/components/schemas/UtcTime'}
@@ -230,8 +230,13 @@ components:
           pattern: '^\d+\.\d{6}$'
           description: Watt-hours estimated from covered intervals and truncated to six decimal places. Null means no covered interval.
         measured_wh:
-          type: 'null'
-          description: Measured counter energy is unavailable in this projection.
+          type: [string, 'null']
+          pattern: '^\d+\.\d{6}$'
+          description: Watt-hours from supported cumulative counter deltas. Null means no eligible interval.
+        measured_coverage:
+          type: string
+          enum: [unknown, partial, complete]
+          description: Counter coverage within the charging intervals processed so far.
         covered_seconds:
           type: string
           pattern: '^\d+\.\d{6}$'
