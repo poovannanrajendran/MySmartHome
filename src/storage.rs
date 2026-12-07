@@ -1,4 +1,4 @@
-//! Socket-only observation repository. All observations here are explicitly supplied.
+//! Local observation repository. All observations here are explicitly supplied.
 use std::{env, io, path::Path, time::Duration};
 
 use crate::energy_counter::{CounterCheckpoint, PreciseEnergyCounter};
@@ -11,24 +11,49 @@ fn error(e: impl std::fmt::Display) -> io::Error {
 }
 
 fn connect() -> io::Result<Client> {
-    let socket = env::var("PGHOST").map_err(error)?;
-    if !Path::new(&socket).is_absolute() {
-        return Err(error("PGHOST must be an absolute Unix socket directory"));
-    }
+    let host = env::var("PGHOST").map_err(error)?;
+    let transport = match env::var("SMARTHOME_PG_TRANSPORT") {
+        Ok(value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        Err(_) => return Err(error("unsupported PostgreSQL transport")),
+    };
+    let password = match transport.as_deref() {
+        None => {
+            if !Path::new(&host).is_absolute() {
+                return Err(error("PGHOST must be an absolute Unix socket directory"));
+            }
+            None
+        }
+        Some("loopback-tcp") => {
+            if host != "127.0.0.1" {
+                return Err(error("loopback TCP requires PGHOST=127.0.0.1"));
+            }
+            Some(
+                env::var("PGPASSWORD")
+                    .ok()
+                    .filter(|p| !p.is_empty())
+                    .ok_or_else(|| error("loopback TCP requires a nonempty PGPASSWORD"))?,
+            )
+        }
+        Some(_) => return Err(error("unsupported PostgreSQL transport")),
+    };
     let user = env::var("PGUSER").map_err(error)?;
     let db = env::var("PGDATABASE").map_err(error)?;
     let port = env::var("PGPORT")
         .unwrap_or_else(|_| "5432".into())
         .parse::<u16>()
         .map_err(error)?;
-    Config::new()
-        .host(&socket)
+    let mut config = Config::new();
+    config
+        .host(&host)
         .port(port)
         .user(&user)
         .dbname(&db)
-        .connect_timeout(Duration::from_secs(5))
-        .connect(NoTls)
-        .map_err(error)
+        .connect_timeout(Duration::from_secs(5));
+    if let Some(password) = password {
+        config.password(password);
+    }
+    config.connect(NoTls).map_err(error)
 }
 
 /// Check that the configured PostgreSQL dependency accepts a query.

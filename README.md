@@ -6,7 +6,7 @@ When an EV charger loses power, its app can lose the charging history. MySmartHo
 
 ## Current status
 
-The simulator, PostgreSQL observation store, outage spool, session projection, authenticated loopback history API, and simulator dashboard have been implemented and exercised with synthetic data and disposable databases. A scheduled real charge was captured read-only, reconciled against the charger display, and replayed twice into an isolated PostgreSQL database. The resulting session was verified in an authenticated local dashboard. The public demo uses synthetic data. Persistent development deployment and power-cycle behavior remain to be verified.
+The simulator, PostgreSQL observation store, outage spool, session projection, authenticated loopback history API, and simulator dashboard have been implemented and exercised with synthetic data and disposable databases. A scheduled real charge was captured read-only, reconciled against the charger display, and replayed twice into an isolated PostgreSQL database. The resulting session was verified in an authenticated local dashboard. The public demo uses synthetic data. The same session was restored into the persistent development database and verified from the Mac-hosted API and private dashboard. Power-cycle behavior remains to be verified.
 
 Measured, estimated, missing, and simulated values are identified separately in the data model and UI. The sample below is entirely synthetic; it is not a report of household or charger activity.
 

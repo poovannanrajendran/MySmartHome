@@ -179,3 +179,9 @@ Synthetic verification covered normal completion, HTTP response fields, legacy m
 ## Persistent development import
 
 After approval, the reviewed backup was restored into a dedicated database on the existing development PostgreSQL service. A dedicated application role authenticated and verified one completed session with the expected measured and estimated totals, unique observations and restricted schema and table permissions. Connection details remain in the private inventory. The Rust runtime still requires a Unix socket; a supported connection from the Mac host to the existing container is pending.
+
+## Persistent development dashboard verification
+
+FR-005 and FR-015 now support explicit authenticated PostgreSQL TCP through IPv4 loopback from the Mac host. Unix sockets remain the default. The transport acceptance test initially failed at socket validation. Rust workspace tests, formatting and Clippy passed after implementation.
+
+Using the dedicated role and its Keychain credential, the Rust API returned readiness and the reviewed completed session from the persistent database. Chromium verified the private dashboard rejected unauthenticated access, rendered both energy figures after login and kept the database password and API and dashboard credentials out of HTML. The verification processes were stopped afterward. The next device expansion task is the shared registry and generic metric storage, ahead of plug and sensor onboarding. Charger counter validation across a separate authorised power cycle remains open.
