@@ -20,3 +20,32 @@ chmod 600 snapshot.json private/devices/tuya-capture-target.txt
 ```
 
 Supply the key at the hidden terminal prompt, or pass `--keychain-service <service-name>` for the specific item in the macOS login keychain. If Keychain prompts, Allow grants this one lookup. The tool takes one status sample and stores it under ignored `private/tinytuya/`. It prints a status summary without identifiers, credentials or readings. Record the display values and their units at capture time in the private inventory. Keep repeated readings raw until the data-point mapping is independently verified.
+
+## Backfill archived captures
+
+Keep the originals in an ignored, owner-only directory. After validating the device profile, prepare a private CSV with the header `sample,state,power_w`. Use the captured filename and reviewed state (`waiting`, `charging`, or `offline`). Supply integer watts or leave power blank when unavailable. Exclude unverified states and capture failures. Keep those gaps visible in analysis. Use the internal registry UUID for the replacement charger.
+
+```sh
+umask 077
+run_dir=private/tinytuya/your-run-directory
+device_uuid='replace-with-internal-device-uuid'
+.venv/bin/python -B -m tools.tinytuya.stage \
+  --samples-dir "$run_dir" \
+  --reviewed-csv "$run_dir/reviewed.csv" \
+  --device-id "$device_uuid" \
+  > "$run_dir/staged.tsv"
+```
+
+Staging reads timestamps from the originals, validates the whole batch and writes collector TSV. A timestamp has a stable observation identity within the device and source. An exact replay is safe. A changed value for an existing identity is a conflict that requires review. The stage carries observed state and power only. Counter energy and other raw data points remain in the private archive.
+
+After the dedicated PostgreSQL database is approved and migrated, use its private connection settings and an owner-only spool directory dedicated to that database. Keep each import below the 1,000-item spool ceiling and start with an empty spool:
+
+```sh
+spool=private/tinytuya/import-spool
+mkdir -m 700 "$spool"
+smarthome collect "$spool" < "$run_dir/staged.tsv"
+smarthome observation replay "$spool"
+smarthome session refresh "$device_uuid" tuya_local
+```
+
+Check that replay succeeded and the spool is empty before reporting the import complete. Compare source-scoped database readings with the review file and record any gaps. If replay fails, keep the spool and review the error before retrying. The session worker can also process the queued projection.

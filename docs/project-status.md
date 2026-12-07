@@ -137,3 +137,7 @@ FR-005/006 now process an oversized ordered append backlog in batches of at most
 Before implementation a 10,005-observation append failed with the projection limit. The final disposable PostgreSQL suite verified the 10,000/5 split, exact replay totals, concurrent refresh without double counting, the 1,000-session boundary and preservation when late input arrived mid-drain. A separate migration and HTTP smoke test verified selective requeue, visible stale progress and fresh final totals. Formatting, Clippy, locked Rust checks, 20 Rust tests and OpenAPI validation passed.
 
 Next persist counter epochs and verify measured session energy with synthetic fixtures. Oversized initial and late fallback rebuilds remain limited. The charger and shared infrastructure remained untouched.
+
+## Reviewed capture backfill
+
+Offline staging joins an explicitly reviewed state and power CSV to archived capture timestamps and emits duplicate-safe collector input. Raw data-point mapping and shared PostgreSQL provisioning remain prerequisites for live imports. The staging tests first failed on the missing module. Twelve TinyTuya tests passed after implementation. A synthetic disposable PostgreSQL smoke test staged, collected and replayed three readings twice, preserving three rows and projecting one interrupted session with 5 Wh estimated energy.
