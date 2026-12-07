@@ -30,7 +30,8 @@ A phase is checked when its listed scope is complete. A checked task inside an o
   - [x] Reconcile one scheduled standby, charging and normal-completion capture against the displays.
   - [ ] Validate broad data-point mappings, faults, and power-cycle reset behavior.
   - [x] Replay one verified charge twice in isolated PostgreSQL, restore its private backup and verify the authenticated live-source view.
-  - [ ] Restore or replay the reviewed archive into the authorised persistent development database.
+  - [x] Restore the reviewed archive into the authorised persistent development database and verify it using the dedicated role.
+  - [ ] Connect the Mac-hosted Rust runtime and private dashboard to the existing container database.
   - [ ] Enable the Rust read-only adapter, collect history, and verify live reconnect and power-cycle recovery.
   - [ ] Export charging and telemetry history with documented units and privacy boundaries.
 - [ ] **Phase 4 — API and dashboard**

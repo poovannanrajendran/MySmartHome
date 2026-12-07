@@ -175,3 +175,7 @@ Reviewed a full scheduled charge against the charger and app displays. The colle
 The complete private archive was imported twice into isolated PostgreSQL, preserving one measured session and a single copy of each reading. A private PostgreSQL backup restored successfully. Chromium verified that the opt-in loopback dashboard rejected an unauthenticated request, rendered completion and both energy values after authentication, and kept the API token and password out of HTML. The public demo uses synthetic data.
 
 Synthetic verification covered normal completion, HTTP response fields, legacy migrations and spool validation. The shared MacBook service did not expose an authorised project Unix socket during this check. The private reviewed input and restored backup are ready for the persistent development import once that connection is available. Charger power-cycle behavior remains open.
+
+## Persistent development import
+
+After approval, the reviewed backup was restored into a dedicated database on the existing development PostgreSQL service. A dedicated application role authenticated and verified one completed session with the expected measured and estimated totals, unique observations and restricted schema and table permissions. Connection details remain in the private inventory. The Rust runtime still requires a Unix socket; a supported connection from the Mac host to the existing container is pending.
