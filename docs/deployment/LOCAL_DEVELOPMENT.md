@@ -51,3 +51,21 @@ The collector prints `buffered` after a durable local write and retries FIFO del
 ## Connect to the existing container PostgreSQL
 
 Unix sockets remain the default. On a Mac whose existing PostgreSQL container exposes a local TCP port, explicitly set `SMARTHOME_PG_TRANSPORT=loopback-tcp` and `PGHOST=127.0.0.1`. Set `PGPORT` to the configured port, `PGDATABASE` to the approved project database and `PGUSER` to its dedicated role. Supply `PGPASSWORD` only to the Rust process from Keychain or the approved local secret source. The TCP mode accepts the literal IPv4 loopback address. Use the local history API guide to verify readiness and the [charger runbook](../runbooks/TUYA_READ_ONLY.md#review-the-private-dashboard) to verify stored live sessions.
+
+## Try generic metrics in an isolated database
+
+Use an authorised project database with migration `0011_generic_metrics.sql` applied, or run the disposable PostgreSQL acceptance harness with the built CLI. This example uses synthetic device UUIDs and upstream identities:
+
+```sh
+plug=00000000-0000-0000-0000-000000000081
+sensor=00000000-0000-0000-0000-000000000082
+smarthome device register "$plug" simulator demo-plug "Demo plug" plug simulator
+smarthome device register "$sensor" simulator demo-sensor "Demo sensor" sensor simulator
+smarthome metric declare "$plug" power_w W gauge
+smarthome metric declare "$sensor" temperature_c degC gauge
+smarthome metric ingest "$plug" simulator sample-1 power_w 2026-01-01T00:00:00Z 42 measured missing
+smarthome metric ingest "$sensor" simulator sample-1 temperature_c 2026-01-01T00:00:00Z 19.5 measured missing
+smarthome metric history "$sensor" simulator temperature_c 10
+```
+
+The last two input fields are quality (`measured`, `estimated` or `missing`) and the counter epoch identifier or `missing`. Supply `missing` for the value only with missing quality. Units come from the declaration. History returns JSON ordered by time and stable ID, limited to 1–1,000 readings per request. Numeric values are decimal strings. Simulated readings keep the simulator source even when a fixture labels the value as measured. Use only synthetic identities in examples and public Git.

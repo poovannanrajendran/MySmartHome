@@ -6,9 +6,9 @@ use std::{
     process::ExitCode,
 };
 
-use smarthome_cli::{buffer, collector, journal, storage};
+use smarthome_cli::{buffer, collector, journal, metrics, storage};
 
-const USAGE: &str = "Usage: smarthome serve | smarthome collect <state-directory> | smarthome session worker | smarthome session work-once | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> [counter-mwh|missing reset-verified] | smarthome observation replay <state-directory> | smarthome session refresh <device-uuid> <source> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> [counter-mwh|missing reset-verified] | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id]";
+const USAGE: &str = "Usage: smarthome serve | smarthome collect <state-directory> | smarthome session worker | smarthome session work-once | smarthome observation buffer <state-directory> <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> [counter-mwh|missing reset-verified] | smarthome observation replay <state-directory> | smarthome session refresh <device-uuid> <source> | smarthome session list <device-uuid> <source> <limit> [max-gap-seconds] | smarthome advance <steps> <state-directory> | smarthome show <state-directory> | smarthome observation ingest <device-uuid> <source> <id> <utc-time> <state> <power-w|missing> [counter-mwh|missing reset-verified] | smarthome observation list <device-uuid> <source> | smarthome observation history <device-uuid> <source> <limit> [cursor-time cursor-id] | smarthome device register <device-uuid> <source> <external-id> <name> <type> <adapter> | smarthome metric declare <device-uuid> <key> <unit> <kind> | smarthome metric ingest <device-uuid> <source> <sample-id> <key> <observed-at> <value|missing> <quality> <epoch|missing> | smarthome metric history <device-uuid> <source> <key> <limit>";
 
 fn supplied_counter(
     counter: Option<&OsString>,
@@ -56,6 +56,89 @@ fn supplied_power(power: &OsString) -> io::Result<Option<i32>> {
 
 fn run(args: &[OsString]) -> io::Result<String> {
     match args {
+        [
+            command,
+            action,
+            device,
+            source,
+            external_id,
+            name,
+            device_type,
+            adapter,
+        ] if command == "device" && action == "register" => metrics::register_device(
+            &device.to_string_lossy(),
+            &source.to_string_lossy(),
+            &external_id.to_string_lossy(),
+            &name.to_string_lossy(),
+            &device_type.to_string_lossy(),
+            &adapter.to_string_lossy(),
+        ),
+        [command, action, device, key, unit, kind]
+            if command == "metric" && action == "declare" =>
+        {
+            metrics::declare_metric(
+                &device.to_string_lossy(),
+                &key.to_string_lossy(),
+                &unit.to_string_lossy(),
+                &kind.to_string_lossy(),
+            )
+        }
+        [
+            command,
+            action,
+            device,
+            source,
+            id,
+            key,
+            observed,
+            value,
+            quality,
+            epoch,
+        ] if command == "metric" && action == "ingest" => {
+            let value = value
+                .to_str()
+                .ok_or_else(|| io::Error::other("invalid metric value"))?;
+            let value = if value == "missing" {
+                None
+            } else {
+                Some(value)
+            };
+            let epoch = epoch
+                .to_str()
+                .ok_or_else(|| io::Error::other("invalid metric epoch"))?;
+            let epoch = if epoch == "missing" {
+                None
+            } else {
+                Some(epoch)
+            };
+            metrics::ingest(
+                &device.to_string_lossy(),
+                &source.to_string_lossy(),
+                &id.to_string_lossy(),
+                &key.to_string_lossy(),
+                &observed.to_string_lossy(),
+                value,
+                &quality.to_string_lossy(),
+                epoch,
+            )
+        }
+        [command, action, device, source, key, limit]
+            if command == "metric" && action == "history" =>
+        {
+            let limit = limit
+                .to_str()
+                .and_then(|value| value.parse::<usize>().ok())
+                .filter(|limit| *limit > 0)
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "invalid metric history limit")
+                })?;
+            metrics::history(
+                &device.to_string_lossy(),
+                &source.to_string_lossy(),
+                &key.to_string_lossy(),
+                limit,
+            )
+        }
         [command, action, directory] if command == "observation" && action == "replay" => {
             buffer::replay(Path::new(directory))
         }

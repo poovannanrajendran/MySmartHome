@@ -185,3 +185,9 @@ After approval, the reviewed backup was restored into a dedicated database on th
 FR-005 and FR-015 now support explicit authenticated PostgreSQL TCP through IPv4 loopback from the Mac host. Unix sockets remain the default. The transport acceptance test initially failed at socket validation. Rust workspace tests, formatting and Clippy passed after implementation.
 
 Using the dedicated role and its Keychain credential, the Rust API returned readiness and the reviewed completed session from the persistent database. Chromium verified the private dashboard rejected unauthenticated access, rendered both energy figures after login and kept the database password and API and dashboard credentials out of HTML. The verification processes were stopped afterward. The next device expansion task is the shared registry and generic metric storage, ahead of plug and sensor onboarding. Charger counter validation across a separate authorised power cycle remains open.
+
+## Registry and generic metric history
+
+FR-002–005 now have a manual registry and independent metric storage. Devices declare the canonical unit and whether each metric is a gauge or counter. A single upstream sample can contain several metric readings with distinct identities. PostgreSQL preserves decimal values, explicit missingness, source and optional counter epoch. Reads are bounded. Generic writes leave the EV session queue untouched.
+
+The Rust metric validation test initially failed because the module was absent and passed after implementation. The PostgreSQL acceptance fixture verifies synthetic plug and sensor history across CLI invocations, shared sample IDs, duplicate retries, conflicting updates, source and declaration validation, negative temperature, numeric zero, missing values and counter epochs. The shared development database has not been migrated. Next confirm the capabilities and authorised read-only access for the first real plug and sensor.

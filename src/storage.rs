@@ -10,7 +10,7 @@ fn error(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-fn connect() -> io::Result<Client> {
+pub(crate) fn connect() -> io::Result<Client> {
     let host = env::var("PGHOST").map_err(error)?;
     let transport = match env::var("SMARTHOME_PG_TRANSPORT") {
         Ok(value) => Some(value),

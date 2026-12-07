@@ -16,7 +16,8 @@ A phase is checked when its listed scope is complete. A checked task inside an o
   - [x] Buffer accepted telemetry during outages and retry delivery automatically.
   - [x] Persist session summaries and verify replay, late input, pagination and database restart.
   - [x] Test energy-counter continuity and London tariff calculations in the domain.
-  - [ ] Complete the device registry, capabilities and scheduled collection with operational metrics.
+  - [x] Register devices and persist independent histories for declared generic metrics using synthetic fixtures.
+  - [ ] Add registry editing, hardware discovery, generic metric buffering and scheduled collection with operational metrics.
   - [x] Refresh sessions automatically and replay only the affected observation suffix when a safe offline boundary exists.
   - [x] Resume long active sessions from exact PostgreSQL checkpoints across worker invocations.
   - [x] Catch up oversized ordered appends in bounded batches with restart recovery and visible staleness.
