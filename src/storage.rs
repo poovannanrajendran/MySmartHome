@@ -1,7 +1,9 @@
 //! Socket-only observation repository. All observations here are explicitly supplied.
 use std::{env, io, path::Path, time::Duration};
 
-use crate::energy_counter::{CounterCheckpoint, PreciseEnergyCounter, Quality};
+use crate::energy_counter::{CounterCheckpoint, PreciseEnergyCounter};
+pub use crate::session_projection::SessionOutput;
+use crate::session_projection::{Observation, ProjectedSession, ProjectionStep, encode_id};
 use postgres::{Client, Config, GenericClient, NoTls};
 
 fn error(e: impl std::fmt::Display) -> io::Error {
@@ -420,95 +422,25 @@ fn project_from(
         let power: Option<i32> = row.get(4);
         let counter_mwh: Option<i64> = row.get(5);
         let reset: bool = row.get(6);
-        // Map signed PostgreSQL microseconds into an order-preserving unsigned range.
-        let time_us = (micros as u64) ^ (1_u64 << 63);
-        let counter_update = counter.ingest(time_us, counter_mwh.map(|v| v as u64), reset);
-        match state.as_str() {
-            "charging" => {
-                if current.is_none() {
-                    if result.len() == limit {
-                        if bounded {
-                            return Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "projection limit",
-                            ));
-                        }
-                        truncated = true;
-                        break;
-                    }
-                    current = Some(ProjectedSession::new(id, time));
-                }
-                let session = current.as_mut().expect("session was created");
-                if session.measured_previous {
-                    if let Some(delta) = counter_update.consumption_mwh {
-                        session.measured_mwh = session
-                            .measured_mwh
-                            .checked_add(u128::from(delta))
-                            .ok_or_else(|| error("measured energy overflow"))?;
-                        session.measured_seen = true;
-                    } else {
-                        session.measured_partial = true;
-                    }
-                } else if session.previous.is_some() {
-                    session.measured_partial = true;
-                }
-                session.measured_previous = counter_mwh.is_some()
-                    && matches!(
-                        counter_update.quality,
-                        Quality::Baseline
-                            | Quality::Continuous
-                            | Quality::Gap
-                            | Quality::VerifiedReset
-                            | Quality::RecoveryAfterUnverifiedDrop
-                    );
-                if let Some((previous_time, previous_power)) = session.previous.take() {
-                    let delta = micros
-                        .checked_sub(previous_time)
-                        .ok_or_else(|| error("observation time overflow"))?;
-                    if delta >= 0
-                        && delta <= (max_gap_s * 1_000_000) as i64
-                        && previous_power.is_some()
-                        && power.is_some()
-                    {
-                        session.active_us += delta as u128;
-                        session.watt_us +=
-                            delta as u128 * previous_power.unwrap_or_default() as u128;
-                    } else {
-                        session.partial = true;
-                        if delta > (max_gap_s * 1_000_000) as i64 {
-                            session.gap_exceeded = true;
-                        }
-                        if previous_power.is_none() || power.is_none() {
-                            session.missing_power = true;
-                        }
-                    }
-                }
-                if power.is_none() {
-                    session.partial = true;
-                    session.missing_power = true;
-                }
-                session.previous = Some((micros, power));
-                session.state = "charging";
-            }
-            "waiting" => {
-                if let Some(session) = current.as_mut() {
-                    if session.previous.take().is_some() {
-                        session.partial = true;
-                    }
-                    session.measured_previous = false;
-                    session.measured_partial = true;
-                    session.state = "waiting";
-                }
-            }
-            "offline" => {
-                if let Some(mut session) = current.take() {
-                    session.state = "interrupted";
-                    session.partial = true;
-                    session.offline = Some(time);
-                    result.push(session);
-                }
-            }
-            _ => return Err(error("unknown observation state")),
+        if !(ProjectionStep {
+            counter: &mut counter,
+            current: &mut current,
+            result: &mut result,
+            truncated: &mut truncated,
+            max_gap_s,
+            limit,
+            bounded,
+        })
+        .apply(Observation {
+            id,
+            time,
+            micros,
+            state: &state,
+            power,
+            counter_mwh,
+            reset,
+        })? {
+            break;
         }
     }
     if let Some(session) = current.as_ref() {
@@ -523,130 +455,6 @@ fn project_from(
         omitted,
         counter: counter.checkpoint(),
     })
-}
-
-#[derive(serde::Serialize)]
-pub struct SessionOutput {
-    id: String,
-    start: String,
-    state: String,
-    estimated_wh: Option<String>,
-    measured_wh: Option<String>,
-    measured_coverage: String,
-    covered_seconds: String,
-    completeness: String,
-    missing_power: bool,
-    gap_exceeded: bool,
-    offline_observed_at: Option<String>,
-    end: Option<String>,
-}
-
-#[derive(Clone)]
-struct ProjectedSession {
-    id: String,
-    start: String,
-    state: &'static str,
-    previous: Option<(i64, Option<i32>)>,
-    active_us: u128,
-    watt_us: u128,
-    partial: bool,
-    missing_power: bool,
-    gap_exceeded: bool,
-    offline: Option<String>,
-    measured_mwh: u128,
-    measured_seen: bool,
-    measured_partial: bool,
-    measured_previous: bool,
-}
-impl ProjectedSession {
-    fn new(id: String, start: String) -> Self {
-        Self {
-            id,
-            start,
-            state: "charging",
-            previous: None,
-            active_us: 0,
-            watt_us: 0,
-            partial: false,
-            missing_power: false,
-            gap_exceeded: false,
-            offline: None,
-            measured_mwh: 0,
-            measured_seen: false,
-            measured_partial: false,
-            measured_previous: false,
-        }
-    }
-    fn output(&self) -> SessionOutput {
-        let micro_wh = self.watt_us / 3600;
-        SessionOutput {
-            id: self.id.clone(),
-            start: self.start.clone(),
-            state: self.state.into(),
-            estimated_wh: (self.active_us > 0)
-                .then(|| format!("{}.{:06}", micro_wh / 1_000_000, micro_wh % 1_000_000)),
-            measured_wh: self.measured_seen.then(|| {
-                format!(
-                    "{}.{:03}000",
-                    self.measured_mwh / 1000,
-                    self.measured_mwh % 1000
-                )
-            }),
-            measured_coverage: if !self.measured_seen {
-                "unknown"
-            } else if self.measured_partial {
-                "partial"
-            } else {
-                "complete"
-            }
-            .into(),
-            covered_seconds: format!(
-                "{}.{:06}",
-                self.active_us / 1_000_000,
-                self.active_us % 1_000_000
-            ),
-            completeness: if self.partial { "partial" } else { "complete" }.into(),
-            missing_power: self.missing_power,
-            gap_exceeded: self.gap_exceeded,
-            offline_observed_at: self.offline.clone(),
-            end: None,
-        }
-    }
-    fn render(&self) -> String {
-        let result = self.output();
-        format!(
-            "{}|{}|{}|estimated_wh={}|measured_wh={}|covered_seconds={}|completeness={}|missing_power={}|gap_exceeded={}|offline_observed_at={}|end=unknown{}\n",
-            encode_id(&result.id),
-            result.start,
-            result.state,
-            result.estimated_wh.as_deref().unwrap_or("unknown"),
-            result.measured_wh.as_deref().unwrap_or("unknown"),
-            result.covered_seconds,
-            result.completeness,
-            result.missing_power,
-            result.gap_exceeded,
-            result.offline_observed_at.as_deref().unwrap_or("unknown"),
-            if result.measured_wh.is_some() {
-                format!("|measured_coverage={}", result.measured_coverage)
-            } else {
-                String::new()
-            }
-        )
-    }
-}
-
-// Percent-encode UTF-8 bytes outside the unreserved URI set to keep lines unambiguous.
-fn encode_id(id: &str) -> String {
-    let mut result = String::new();
-    for byte in id.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            result.push(char::from(byte));
-        } else {
-            use std::fmt::Write;
-            write!(result, "%{byte:02X}").expect("writing to a string cannot fail");
-        }
-    }
-    result
 }
 
 fn decode_id(id: &str) -> Option<String> {

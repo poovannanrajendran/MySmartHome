@@ -23,16 +23,19 @@ A phase is checked when its listed scope is complete. A checked task inside an o
   - [ ] Add recovery for oversized initial or late replays and retention-aware freshness.
   - [x] Persist counter epochs and measured session energy with synthetic observations.
   - [ ] Persist tariff versions and calculate costs for covered session intervals.
-- [ ] **Phase 3 — Live EV charger integration · parked**
+- [ ] **Phase 3 — Read-only EV charger validation**
   - [x] Verify the replacement device identity and cloud Read permission. Store the authorised key privately and obtain one read-only LAN status sample.
   - [x] Build and test the offline single-target capture tool.
   - [ ] Compare repeatable standby and charging samples against the display. Verify data-point types, units and scales.
+  - [ ] Replay one verified charging session into an authorised development database and verify dashboard coverage.
   - [ ] Enable the Rust read-only adapter, collect history, and verify live reconnect and power-cycle recovery.
   - [ ] Export charging and telemetry history with documented units and privacy boundaries.
 - [ ] **Phase 4 — API and dashboard**
   - [x] Serve authenticated loopback telemetry and session history, readiness and liveness. Document the current HTTP contract in OpenAPI.
   - [x] Render paginated synthetic telemetry in the responsive dashboard through Rust and PostgreSQL.
   - [x] Render stored simulator sessions with estimated energy, unknown measured energy, interruptions and staleness.
+  - [x] Explain stored simulator coverage and interruptions from validated session fields.
+  - [x] Provide a one-command synthetic dashboard and a portfolio screenshot.
   - [ ] Add session detail, device views, live updates, historical aggregates, tariff and cost presentation, and system health.
   - [ ] Validate deployment authentication and dashboard access boundaries.
 - [ ] **Phase 5 — Matter and smart home devices**
@@ -50,4 +53,5 @@ A phase is checked when its listed scope is complete. A checked task inside an o
 - [ ] **Phase 8 — Advanced integrations**
   - [ ] Validate native Rust Tuya and Matter against the reference adapters.
   - [ ] Evaluate vehicle, ESPHome and Zigbee integrations.
+  - [x] Verify an opt-in local model can select a lead from fixed synthetic evidence.
   - [ ] Add constrained local AI access to approved read-only analytics.

@@ -21,4 +21,16 @@
 
 The headless collector now accepts pre-normalised observations from stdin and automatically retries PostgreSQL delivery from the spool. Follow with query bounds, queue health metrics and a verified hardware-profile producer. The tariff domain now passes exact-cost and clock-change tests. Next persist configurable rate versions and apply them to covered session intervals.
 
-FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries with generation-aware pagination, automatic worker refresh, OpenAPI and a simulator-only dashboard. The worker drains oversized ordered appends in bounded batches from precise active-session checkpoints and uses atomic bounded replay for late observations. Next extend fallback recovery for oversized scopes. Oversized fallback replay, retention-aware freshness, export and production authentication remain open. Keep live charger validation paused until the owner resumes it.
+FR-004/005/006/012/015 now have date-filtered telemetry pages, durable session summaries, bounded ordered refresh and a simulator-only dashboard with derived explanations. Prioritise end-to-end read-only hardware validation next. Oversized replay, retention-aware freshness, export and production authentication remain open.
+
+### Portfolio follow-ups
+
+| Priority | Requirements | Acceptance criteria |
+|---|---|---|
+| Next | FR-001, FR-003–007, FR-015 | Verify one read-only charge against the physical display, stage validated telemetry, replay it idempotently, and verify the session in an authorised development dashboard. Preserve private data boundaries for the public demo. |
+| Next | Repository licensing | Apply the owner's selected licence and verify the README identifies it. |
+| Later | Phase 1, FR-003–007 | Introduce typed state, source, identity, time and errors at boundaries. Adopt CLI derive parsing and structured tracing with compatible invocation and secret-safe logs. |
+| Later | FR-005, FR-006, FR-012 | Compare bounded pooling with SQLx migration costs. Migrate only with equivalent restart, backfill, ordering and concurrency tests. Expand Rust integration coverage alongside the PostgreSQL and HTTP acceptance harness. |
+| Later | FR-016 | Explain an approved stored session using a local model behind explicit opt-in. Supply only bounded session facts, verify model selections, and preserve deterministic fallback. Keep the model outside device control and ingestion. |
+| Later | FR-005, FR-006, FR-015 | Add atomic recovery for oversized late replays with epoch continuity and observable limits. |
+| Later | Phase 7 | Add an isolated container demo build if it improves onboarding. Verify repeatable startup and teardown with synthetic data on both target architectures. |

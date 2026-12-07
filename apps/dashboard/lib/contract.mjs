@@ -109,3 +109,18 @@ export function validateSessionPage(page, device) {
     throw new Error("Invalid simulator cursor");
   return page;
 }
+
+export function explainSession(session) {
+  const explanation = [
+    `Estimated coverage is ${session.completeness} (${session.covered_seconds} seconds covered).`,
+  ];
+  if (session.missing_power) explanation.push("Some power readings are missing.");
+  if (session.gap_exceeded) explanation.push("An observation gap exceeded the coverage threshold.");
+  explanation.push(`Measured energy coverage is ${session.measured_coverage}.`);
+  if (session.state === "interrupted") {
+    explanation.push(session.offline_observed_at
+      ? "The session is interrupted; an offline observation was recorded. The exact end time is unknown."
+      : "The session is interrupted. The exact end time is unknown.");
+  }
+  return explanation;
+}

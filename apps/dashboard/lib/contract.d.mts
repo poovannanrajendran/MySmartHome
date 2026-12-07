@@ -48,3 +48,4 @@ export function validateSessionPage(
   value: unknown,
   device: string,
 ): SessionPage;
+export function explainSession(session: Session): string[];

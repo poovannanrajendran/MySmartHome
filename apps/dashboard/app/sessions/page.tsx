@@ -1,6 +1,7 @@
 import {
   sessionUrl,
   validateSessionPage,
+  explainSession,
   type SessionCursor,
   type SessionPage,
 } from "../../lib/contract.mjs";
@@ -165,6 +166,7 @@ export default async function Sessions({
                         <th>MEASURED ENERGY</th>
                         <th>EXACT END</th>
                         <th>COVERAGE</th>
+                        <th>EXPLANATION</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -195,6 +197,15 @@ export default async function Sessions({
                             {s.completeness}
                             {s.missing_power ? "; missing power" : ""}
                             {s.gap_exceeded ? "; gap exceeded" : ""}
+                          </td>
+                          <td>
+                            <details>
+                              <summary>View derived explanation</summary>
+                              <p>Derived from this stored simulated summary:</p>
+                              <ul>
+                                {explainSession(s).map((line) => <li key={line}>{line}</li>)}
+                              </ul>
+                            </details>
                           </td>
                         </tr>
                       ))}

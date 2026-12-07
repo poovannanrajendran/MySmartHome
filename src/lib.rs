@@ -1,4 +1,5 @@
 mod domain;
+mod session_projection;
 
 pub mod buffer;
 pub mod collector;

@@ -106,3 +106,25 @@ test("stored simulator session pages preserve provenance and generation cursors"
     ),
   );
 });
+
+test("session explanation states only stored coverage and interruption evidence", async () => {
+  const { explainSession } = await import("../lib/contract.mjs");
+  const session = {
+    state: "interrupted", completeness: "partial", missing_power: true,
+    gap_exceeded: true, measured_wh: null, measured_coverage: "unknown",
+    offline_observed_at: "2026-01-01T00:00:00Z", covered_seconds: "10.000000",
+  };
+  assert.deepEqual(explainSession(session), [
+    "Estimated coverage is partial (10.000000 seconds covered).",
+    "Some power readings are missing.",
+    "An observation gap exceeded the coverage threshold.",
+    "Measured energy coverage is unknown.",
+    "The session is interrupted; an offline observation was recorded. The exact end time is unknown.",
+  ]);
+  assert.deepEqual(explainSession({ ...session, state: "charging", completeness: "complete", missing_power: false, gap_exceeded: false, measured_wh: "5.000000", measured_coverage: "complete", offline_observed_at: null }), [
+    "Estimated coverage is complete (10.000000 seconds covered).",
+    "Measured energy coverage is complete.",
+  ]);
+  assert.ok(explainSession({ ...session, measured_wh: "5.000000", measured_coverage: "partial", offline_observed_at: null }).includes("Measured energy coverage is partial."));
+  assert.ok(explainSession({ ...session, offline_observed_at: null }).includes("The session is interrupted. The exact end time is unknown."));
+});
